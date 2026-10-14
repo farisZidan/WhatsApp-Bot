@@ -35,7 +35,7 @@ class SystemScheduler {
                 console.log(`[SCHEDULER] 🚀 Mengeksekusi [${taskName}]`);
                 callback();
             }
-        }, { scheduled: false }); // Jangan langsung jalan saat didaftarkan
+        }, { scheduled: false, timezone: "Asia/Jakarta" }); // Jangan langsung jalan saat didaftarkan
 
         this.tasks.push({ name: taskName, task });
         console.log(`[SCHEDULER] 📝 Task diregistrasi: ${taskName} (${cronExpression})`);
