@@ -71,6 +71,10 @@ async function handleCompleteTask(ctx) {
 async function execute(ctx) {
     const subCommand = ctx.args[0]?.toLowerCase();
 
+    if(!subCommand && ctx.text == '.tugas') {
+        return await handleCheckTasks(ctx);
+    }
+
     switch (subCommand) {
         case 'list':
             await handleListCourses(ctx);

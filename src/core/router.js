@@ -3,6 +3,7 @@ const authPlugin = require('./authUniversal');
 const stickerPlugin = require('../plugins/sticker/handler');
 const mediaPlugin = require('../plugins/media/handler');
 const elearningPlugin = require('../plugins/elearning/handler');
+const simaPlugin = require('../plugins/sima/handler');
 
 const adminWhitelist = (process.env.ADMIN_IDS || '').split(',').map(id => id.trim());
 
@@ -26,6 +27,10 @@ const commandRoutes = {
     // Rute E-Learning & Tugas
     'elearning': { handler: elearningPlugin.execute, auth: true, scope: 'all' },
     'tugas': { handler: elearningPlugin.execute, auth: true, scope: 'all' },
+
+    // Rute SIMA & Presensi
+    'sima': { handler: simaPlugin.execute, auth: true, scope: 'all' },
+    'absen': { handler: simaPlugin.execute, auth: true, scope: 'all' },
 };
 
 // RUTE KHUSUS UNTUK REACTION

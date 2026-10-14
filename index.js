@@ -4,6 +4,7 @@ const normalizer = require('./src/core/normalizer');
 const router = require('./src/core/router');
 const scheduler = require('./src/core/scheduler');
 const { initElearningTasks } = require('./src/plugins/elearning/elearningScheduler');
+const { initSimaTasks } = require('./src/plugins/sima/simaScheduler');
 
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState('./auth_info');
@@ -39,7 +40,7 @@ async function startBot() {
             console.log('✅ Bot berhasil terhubung ke WhatsApp!');
 
             initElearningTasks(sock);
-            // initSimaTasks(sock); // Jika ada plugin lain, panggil di sini
+            initSimaTasks(sock); // Jika ada plugin lain, panggil di sini
 
             scheduler.startAll(); // Mulai semua task yang sudah didaftarkan
         }
