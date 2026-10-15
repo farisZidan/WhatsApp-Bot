@@ -69,6 +69,10 @@ async function getAllElearningUsers() {
     return await all(`SELECT jid, el_moodle_token, el_user FROM users WHERE el_moodle_token IS NOT NULL`);
 }
 
+async function getAllSimaUsers() {
+    return await all(`SELECT jid, sima_token, sima_user FROM users WHERE sima_token IS NOT NULL`);
+}
+
 async function deleteAuth(jid, type) {
     if (type === 'sima') {
         await run(`UPDATE users SET sima_user = NULL, sima_pass = NULL, sima_token = NULL WHERE jid = ?`, [jid]);
@@ -130,6 +134,7 @@ module.exports = {
     saveElearningAuth, 
     getUserAuth, 
     getAllElearningUsers,
+    getAllSimaUsers,
     deleteAuth,
     upsertAssignment,
     getPendingAssignments,

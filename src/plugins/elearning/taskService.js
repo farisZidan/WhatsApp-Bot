@@ -2,26 +2,37 @@
 const api = require('./api');
 const db = require('../../core/database');
 
-// Unix timestamp acuan awal semester (Contoh: 1 Februari 2026 / Sesuaikan)
 const SEMESTER_START_TIMESTAMP = Math.floor(new Date('2026-02-01T00:00:00').getTime() / 1000);
 
 /**
- * Sinkronisasi tugas Moodle user ke Database lokal
- * Returns: Array dari tugas-tugas BARU yang ditemukan
+ * Sinkronisasi tugas Moodle user ke Database lokal dengan metode rekonsiliasi pembanding
  */
 async function syncUserTasks(jid, token) {
     try {
         const result = await api.getActionEvents(token, SEMESTER_START_TIMESTAMP);
         const events = result?.events || [];
         const newTasks = [];
+        
+        // Buat Set berisi ID event aktif dari Moodle untuk pencarian cepat (O(1))
+        const moodleEventIds = new Set(events.map(e => e.id));
 
+        // 1. Masukkan atau perbarui tugas aktif yang dikirim Moodle
         for (const event of events) {
-            // Abaikan course yang disembunyikan
             if (event.course?.hidden) continue;
 
             const isNew = await db.upsertAssignment(jid, event);
             if (isNew) {
                 newTasks.push(event);
+            }
+        }
+
+        // 2. REKONSILIASI: Cek tugas pending di DB lokal
+        const pendingTasks = await db.getPendingAssignments(jid);
+        for (const task of pendingTasks) {
+            // Jika tugas di DB lokal TIDAK ADA lagi di respons Moodle, berarti sudah selesai/hilang
+            if (!moodleEventIds.has(task.event_id)) {
+                console.log(`[TASK SYNC] Tugas "${task.title}" (${task.event_id}) sudah tidak ada di Moodle. Menandai selesai...`);
+                await db.markAssignmentCompleted(jid, task.event_id);
             }
         }
 

@@ -11,7 +11,7 @@ function initSimaTasks(sock) {
 
         for (const user of users) {
             const token = user.sima_token;
-            const username = user.username;
+            const username = user.sima_user;
             const jid = user.jid;
 
             if (!token || !username) continue;
