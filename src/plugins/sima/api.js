@@ -14,9 +14,16 @@ async function callSimaApi(endpoint, method, token, bodyData = null) {
     const options = { method, headers };
     if (bodyData) options.body = JSON.stringify(bodyData);
 
+    // console.log(`\n[DEBUG SIMA API] 🌐 Request -> ${method} ${url}`);
+    // console.log(`[DEBUG SIMA API] 📋 Headers:`, JSON.stringify(headers, null, 2));
+    // console.log(`[DEBUG SIMA API] 📦 Body Sent:`, JSON.stringify(bodyData, null, 2));
+
     try {
         const response = await fetch(url, options);
         const responseText = await response.text();
+
+        // console.log(`[DEBUG SIMA API] 📥 Response Status: ${response.status} ${response.statusText}`);
+        // console.log(`[DEBUG SIMA API] 📄 Raw Response Text:`, responseText);
 
         if (!response.ok) {
             if (response.status === 401 || response.status === 403) throw new Error('TOKEN_INVALID');
@@ -36,7 +43,7 @@ async function callSimaApi(endpoint, method, token, bodyData = null) {
 
         return data;
     } catch (error) {
-        console.error(`[SIMA API ERROR] ${endpoint}: ${error.message}`);
+        console.error(`[DEBUG SIMA API ERROR] ${endpoint}: ${error.message}`);
         throw error;
     }
 }
@@ -50,12 +57,21 @@ async function getJadwalHariIni(token, kodeKhusus) {
     return res?.result || null;
 }
 
-async function pressPresensi(token, idPresensi, kodeKhusus, koordinat = "-6.9825,110.4091") {
-    return await callSimaApi('/presensi/press', 'PATCH', token, {
+async function pressPresensi(token, idPresensi, idJadwal, kodeKhusus, koordinat = "-6.9825,110.4091") {
+    const cleanKodeKhusus = String(kodeKhusus).replace(/\./g, '');
+    const body = {
         id_presensi: String(idPresensi),
-        kode_khusus: kodeKhusus,
+        id_jadwal: String(idJadwal),
+        kode_khusus: cleanKodeKhusus,
         koordinat: koordinat
-    });
+    };
+
+    // console.log("[DEBUG PRESS] 📤 Payload yang dikirim ke /presensi/hari_ini/press:", JSON.stringify(body, null, 2));
+    
+    const res = await callSimaApi('/presensi/hari_ini/press', 'PATCH', token, body);
+    
+    // console.log("[DEBUG PRESS] 📥 Respons mentah dari server:", JSON.stringify(res, null, 2));
+    return res;
 }
 
 module.exports = { loginSia, getJadwalHariIni, pressPresensi };

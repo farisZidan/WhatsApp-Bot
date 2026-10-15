@@ -6,10 +6,11 @@ async function handleListJadwal(ctx) {
 
     try {
         const token = ctx.userAuth?.sima_token;
+        const username = ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim;
+        
         if (!token) return await ctx.reply("❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.");
 
-        const kodeKhusus = ctx.userAuth?.kode_khusus || "G21A";
-        const text = await service.formatJadwalList(token, kodeKhusus);
+        const text = await service.formatJadwalList(username, token);
         await ctx.reply(text);
 
     } catch (error) {
@@ -27,10 +28,11 @@ async function handleManualAbsen(ctx) {
 
     try {
         const token = ctx.userAuth?.sima_token;
+        const username = ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim;
+        
         if (!token) return await ctx.reply("❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.");
 
-        const kodeKhusus = ctx.userAuth?.kode_khusus || "G21A";
-        const resultText = await service.executeManualAbsen(token, kodeKhusus);
+        const resultText = await service.executeManualAbsen(username, token);
         await ctx.reply(resultText);
 
     } catch (error) {
@@ -46,7 +48,7 @@ async function handleManualAbsen(ctx) {
 async function execute(ctx) {
     const subCommand = ctx.args[0]?.toLowerCase();
 
-    if (!subCommand && ctx.text == '.absen') {
+    if (!subCommand && ctx.text.trim().toLowerCase() === '.absen') {
         return await handleManualAbsen(ctx);
     }
 
@@ -62,12 +64,7 @@ async function execute(ctx) {
             break;
             
         default:
-            await ctx.reply(
-                `🏛️ *MENU SIMA (ABSENSI & JADWAL)*\n\n` +
-                `Gunakan perintah berikut:\n` +
-                `> \`.absen jadwal\` - Melihat jadwal & status presensi hari ini\n` +
-                `> \`.absen manual\` - Melakukan presensi manual serentak hari ini`
-            );
+            await handleListJadwal(ctx);
     }
 }
 
