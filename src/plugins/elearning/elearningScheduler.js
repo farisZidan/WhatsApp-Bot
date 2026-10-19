@@ -7,7 +7,6 @@ function initElearningTasks(sock) {
     // -------------------------------------------------------------
     // 1. PENGECEKAN TUGAS BARU (06:00 - 22:00 tiap 2 jam, Jitter 1-8 mnt)
     // -------------------------------------------------------------
-
     
     scheduler.register('0 6-22/1 * * *', 'Elearning: Cek Tugas Baru', async () => {
         console.log('[ELEARNING CRON] 🚀 Memulai pengecekan tugas baru untuk semua user...');

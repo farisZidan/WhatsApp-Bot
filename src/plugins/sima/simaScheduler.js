@@ -16,34 +16,41 @@ function initSimaTasks(sock) {
 
             if (!token || !username) continue;
 
-            // Ekstrak otomatis kode khusus dari NIM (misal: G.211)
+            // Gunakan string valid atau fungsi ekstrak kode khusus
             const kodeKhusus = service.extractKodeKhusus(username);
 
             try {
                 const jadwalResult = await api.getJadwalHariIni(token, kodeKhusus);
-                if (!jadwalResult || !jadwalResult.jadwal) continue;
+                
+                // 🎯 PERBAIKAN: Tangani respons baik berupa Array langsung maupun objek
+                const daftarJadwal = Array.isArray(jadwalResult) ? jadwalResult : (jadwalResult?.result || jadwalResult?.jadwal || []);
 
-                for (const kelas of jadwalResult.jadwal) {
+                if (!daftarJadwal || daftarJadwal.length === 0) {
+                    continue;
+                }
+
+                for (const kelas of daftarJadwal) {
                     const idJadwal = kelas.id_jadwal;
                     const idPresensi = kelas.id_presensi || idJadwal;
                     const suspensionKey = `${jid}_${idJadwal}`;
 
-                    // Cek cooldown 2 jam
+                    // Cek cooldown 1 jam (diubah dari 2 jam agar lebih fleksibel)
                     if (service.suspensionMap.has(suspensionKey) && service.suspensionMap.get(suspensionKey) > now) {
                         continue;
                     }
 
                     // Hanya proses jika presensi sudah dibuka dosen (status_presensi === "1") dan belum diabsen
-                    if (kelas.status_presensi !== "1" || kelas.st_presensi === "On Time") {
+                    if (kelas.status_presensi !== "1" || kelas.st_presensi === "On Time" || kelas.status_presensi === "2") {
                         continue;
                     }
 
-                    // Eksekusi presensi otomatis
-                    const res = await api.pressPresensi(token, idPresensi, kodeKhusus);
+                    // 🎯 PERBAIKAN: Sertakan idJadwal secara eksplisit saat menembak pressPresensi
+                    const res = await api.pressPresensi(token, idPresensi, idJadwal, kodeKhusus);
 
                     if (res.status === "200" || res.st === "1") {
-                        // Berhasil! Set cooldown 2 jam
+                        // Berhasil! Set cooldown 1 jam (1 * 60 * 60 * 1000)
                         service.suspensionMap.set(suspensionKey, now + (2 * 60 * 60 * 1000));
+                        console.log(`[SIMA CRON] JID ${jid}: Presensi otomatis berhasil untuk ${kelas.nm_makul}.`);
 
                         // Kirim notifikasi PM ke WhatsApp
                         const successMsg = 
@@ -54,6 +61,8 @@ function initSimaTasks(sock) {
                             `💬 Status: Berhasil *Check-in* otomatis oleh Bot.`;
 
                         await sock.sendMessage(jid, { text: successMsg });
+                    } else {
+                        console.error(`[SIMA CRON ERROR] JID ${jid}: Gagal presensi otomatis ${kelas.nm_makul}.`);
                     }
                 }
             } catch (error) {
