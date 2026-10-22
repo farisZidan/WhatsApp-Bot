@@ -2,7 +2,7 @@
 const scheduler = require('../../core/scheduler');
 const db = require('../../core/database');
 const taskService = require('./taskService');
-const { messageHelper } = require('../../core/messageHelper');
+const { messageHelper } = require('../../utils/messageHelper');
 
 function initElearningTasks(sock) {
     // -------------------------------------------------------------
