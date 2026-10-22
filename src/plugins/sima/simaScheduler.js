@@ -3,6 +3,7 @@ const scheduler = require('../../core/scheduler');
 const db = require('../../core/database');
 const api = require('./api');
 const service = require('./service');
+const { messageHelper } = require('../../core/messageHelper');
 
 function initSimaTasks(sock) {
     scheduler.register('*/15 8-15 * * *', 'SIMA: Auto Presensi', async () => {
@@ -16,13 +17,10 @@ function initSimaTasks(sock) {
 
             if (!token || !username) continue;
 
-            // Gunakan string valid atau fungsi ekstrak kode khusus
             const kodeKhusus = service.extractKodeKhusus(username);
 
             try {
                 const jadwalResult = await api.getJadwalHariIni(token, kodeKhusus);
-                
-                // 🎯 PERBAIKAN: Tangani respons baik berupa Array langsung maupun objek
                 const daftarJadwal = Array.isArray(jadwalResult) ? jadwalResult : (jadwalResult?.result || jadwalResult?.jadwal || []);
 
                 if (!daftarJadwal || daftarJadwal.length === 0) {
@@ -34,7 +32,7 @@ function initSimaTasks(sock) {
                     const idPresensi = kelas.id_presensi || idJadwal;
                     const suspensionKey = `${jid}_${idJadwal}`;
 
-                    // Cek cooldown 1 jam (diubah dari 2 jam agar lebih fleksibel)
+                    // Cek cooldown 2 jam
                     if (service.suspensionMap.has(suspensionKey) && service.suspensionMap.get(suspensionKey) > now) {
                         continue;
                     }
@@ -44,15 +42,22 @@ function initSimaTasks(sock) {
                         continue;
                     }
 
-                    // 🎯 PERBAIKAN: Sertakan idJadwal secara eksplisit saat menembak pressPresensi
+                    // Eksekusi presensi otomatis
                     const res = await api.pressPresensi(token, idPresensi, idJadwal, kodeKhusus);
 
-                    if (res.status === "200" || res.st === "1") {
-                        // Berhasil! Set cooldown 1 jam (1 * 60 * 60 * 1000)
+                    // 🎯 PERBAIKAN: Validasi sukses lebih fleksibel (mendukung string/number)
+                    const isSuccess = res && (
+                        res.status === "200" || res.status === 200 || 
+                        res.st === "1" || res.st === 1 || 
+                        res.success === true
+                    );
+
+                    if (isSuccess) {
+                        // Set cooldown 2 jam
                         service.suspensionMap.set(suspensionKey, now + (2 * 60 * 60 * 1000));
                         console.log(`[SIMA CRON] JID ${jid}: Presensi otomatis berhasil untuk ${kelas.nm_makul}.`);
 
-                        // Kirim notifikasi PM ke WhatsApp
+                        // Kirim notifikasi sukses ke WhatsApp
                         const successMsg = 
                             `✅ *Presensi Otomatis Berhasil!*\n\n` +
                             `📚 Mata Kuliah: *${kelas.nm_makul}*\n` +
@@ -60,9 +65,19 @@ function initSimaTasks(sock) {
                             `🏛️ Ruang: ${kelas.ruang}\n` +
                             `💬 Status: Berhasil *Check-in* otomatis oleh Bot.`;
 
-                        await sock.sendMessage(jid, { text: successMsg });
+                        await messageHelper.sendSafeMessage(sock, jid, { text: successMsg });
                     } else {
-                        console.error(`[SIMA CRON ERROR] JID ${jid}: Gagal presensi otomatis ${kelas.nm_makul}.`);
+                        console.error(`[SIMA CRON ERROR] JID ${jid}: Gagal presensi otomatis ${kelas.nm_makul}.`, res);
+
+                        // 🎯 FITUR BARU: Kirim notifikasi gagal ke WhatsApp user
+                        const failMsg = 
+                            `❌ *Presensi Otomatis Gagal!*\n\n` +
+                            `📚 Mata Kuliah: *${kelas.nm_makul}*\n` +
+                            `⏰ Jam: ${kelas.jam}\n` +
+                            `🏛️ Ruang: ${kelas.ruang}\n` +
+                            `⚠️ Keterangan: Bot gagal melakukan check-in otomatis. Silakan lakukan absen manual via perintah *.absen*.`;
+
+                        await messageHelper.sendSafeMessage(sock, jid, { text: failMsg });
                     }
                 }
             } catch (error) {

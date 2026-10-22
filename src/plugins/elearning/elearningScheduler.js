@@ -2,11 +2,13 @@
 const scheduler = require('../../core/scheduler');
 const db = require('../../core/database');
 const taskService = require('./taskService');
+const { messageHelper } = require('../../core/messageHelper');
 
 function initElearningTasks(sock) {
     // -------------------------------------------------------------
     // 1. PENGECEKAN TUGAS BARU (06:00 - 22:00 tiap 2 jam, Jitter 1-8 mnt)
     // -------------------------------------------------------------
+
     
     scheduler.register('0 6-22/1 * * *', 'Elearning: Cek Tugas Baru', async () => {
         console.log('[ELEARNING CRON] 🚀 Memulai pengecekan tugas baru untuk semua user...');
@@ -36,7 +38,7 @@ function initElearningTasks(sock) {
                         });
                         alertMsg += `_Gunakan \`.tugas cek\` untuk melihat seluruh daftar._`;
 
-                        await sock.sendMessage(user.jid, { text: alertMsg });
+                        await messageHelper.sendSafeMessage(sock, user.jid, { text: alertMsg });
                     } else {
                         console.log(`[ELEARNING CRON] ✅ Sinkronisasi selesai untuk ${user.jid}, tidak ada tugas baru.`);
                     }
@@ -46,7 +48,7 @@ function initElearningTasks(sock) {
                     // 🎯 KIRIM PESAN KE USER JIKA TOKEN INVALID / KADALUARSA
                     if (userErr.message.includes('TOKEN_INVALID') || userErr.message.includes('401')) {
                         try {
-                            await sock.sendMessage(user.jid, {
+                            await messageHelper.sendSafeMessage(sock, user.jid, {
                                 text: `❌ *SESI E-LEARNING BERAKHIR*\n\nToken Moodle kamu sudah tidak valid atau kedaluwarsa. Silakan lakukan login ulang agar bot dapat kembali memantau tugasmu secara otomatis.`
                             });
                             console.log(`[ELEARNING CRON] 📨 Notifikasi token invalid berhasil dikirim ke ${user.jid}`);
@@ -79,19 +81,18 @@ function initElearningTasks(sock) {
 
                     if (pendingTasks && pendingTasks.length > 0) {
                         const text = taskService.formatTaskList(pendingTasks, "🔔 *RINGKASAN TUGAS RUTIN*");
-                        await sock.sendMessage(user.jid, { text });
+                        await messageHelper.sendSafeMessage(sock, user.jid, { text });
                         console.log(`[ELEARNING CRON] 📨 Ringkasan tugas dikirim ke ${user.jid}`);
                     }
                 } catch (userErr) {
                     console.error(`[ELEARNING CRON ERROR] Gagal notifikasi rutin user ${user.jid}:`, userErr.message);
                     if (userErr.message.includes('TOKEN_INVALID') || userErr.message.includes('401')) {
-                        await sock.sendMessage(user.jid, {
+                        await messageHelper.sendSafeMessage(sock, user.jid, {
                             text: `❌ *SESI E-LEARNING BERAKHIR*\n\nToken Moodle kamu sudah tidak valid atau kedaluwarsa. Silakan lakukan login ulang.`
                         }).catch(() => {});
                     }
                 }
             }
-            await db.cleanupCompletedAssignments();
         } catch (err) {
             console.error('[ELEARNING CRON ERROR] Gagal pada notifikasi rutin:', err.message);
         }
@@ -114,7 +115,7 @@ function initElearningTasks(sock) {
                         `└ ⏰ Deadline: ${taskService.formatDate(task.deadline)}\n\n` +
                         `Segera selesaikan tugas ini sebelum ditutup!`;
 
-                    await sock.sendMessage(task.jid, { text: alertText });
+                    await messageHelper.sendSafeMessage(sock, task.jid, { text: alertText });
                     await db.mark3hNotified(task.id);
                 } catch (taskErr) {
                     console.error(`[ELEARNING CRON ERROR] Gagal kirim urgent task ID ${task.id}:`, taskErr.message);
