@@ -24,6 +24,19 @@ db.serialize(() => {
         )
     `);
 
+    // 🎯 TABEL BARU: Pelacak Matkul Aktif yang dipilih User
+    db.run(`
+        CREATE TABLE IF NOT EXISTS user_courses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            jid TEXT,
+            course_id INTEGER,
+            course_name TEXT,
+            is_active INTEGER DEFAULT 1,
+            created_at INTEGER,
+            UNIQUE(jid, course_id)
+        )
+    `);
+
     // Tabel pelacak tugas per user
     db.run(`
         CREATE TABLE IF NOT EXISTS assignments (
@@ -41,6 +54,11 @@ db.serialize(() => {
         )
     `);
 });
+
+// ==========================================
+// 📦 USER SIMA
+// ==========================================
+
 
 async function saveSimaAuth(jid, user, pass, token) {
     await run(`
@@ -82,25 +100,83 @@ async function deleteAuth(jid, type) {
 }
 
 // ==========================================
+// 📦 HELPER USER COURSES (MATKUL AKTIFF)
+// ==========================================
+
+async function saveUserCourse(jid, courseId, courseName) {
+    return await run(`
+        INSERT INTO user_courses (jid, course_id, course_name, is_active, created_at)
+        VALUES (?, ?, ?, 1, ?)
+        ON CONFLICT(jid, course_id) DO UPDATE SET
+        course_name = excluded.course_name
+        -- Catatan: is_active sengaja TIDAK di-update di sini, 
+        -- agar pilihan toggle user (aktif/nonaktif) tidak ter-reset saat /list dibuka!
+    `, [jid, courseId, courseName, Math.floor(Date.now() / 1000)]);
+}
+
+async function getUserCourses(jid) {
+    return await all(`SELECT * FROM user_courses WHERE jid = ? ORDER BY id ASC`, [jid]);
+}
+
+async function getActiveUserCourses(jid) {
+    return await all(`SELECT * FROM user_courses WHERE jid = ? AND is_active = 1`, [jid]);
+}
+
+async function toggleUserCourseStatus(jid, courseId) {
+    // Pastikan courseId dikonversi ke angka agar cocok dengan kolom INTEGER di SQLite
+    const numericCourseId = parseInt(courseId, 10);
+    
+    // Ambil data course saat ini berdasarkan jid dan course_id
+    const course = await get(`SELECT is_active FROM user_courses WHERE jid = ? AND course_id = ?`, [jid, numericCourseId]);
+    if (!course) {
+        console.log(`[TOGGLE] Course ID ${numericCourseId} tidak ditemukan untuk JID ${jid}`);
+        return null;
+    }
+
+    // Balik status aktifnya (jika 1 jadi 0, jika 0 jadi 1)
+    const newStatus = course.is_active === 1 ? 0 : 1;
+    
+    // Eksekusi update ke database
+    await run(`UPDATE user_courses SET is_active = ? WHERE jid = ? AND course_id = ?`, [newStatus, jid, numericCourseId]);
+    
+    console.log(`[TOGGLE] Course ID ${numericCourseId} berhasil diubah statusnya menjadi: ${newStatus}`);
+    return newStatus;
+}
+
+// ==========================================
 // 📦 HELPER QUERY TUGAS / ASSIGNMENTS
 // ==========================================
 
 async function upsertAssignment(jid, event) {
-    // Return true jika ini tugas baru yang belum pernah tercatat di DB
-    const existing = await get(`SELECT id FROM assignments WHERE jid = ? AND event_id = ?`, [jid, event.id]);
+    // Cek apakah tugas sudah ada di database
+    const existing = await get(`SELECT id, is_completed FROM assignments WHERE jid = ? AND event_id = ?`, [jid, event.id]);
     
+    // Jika tugas sudah pernah ditandai selesai (is_completed = 1), 
+    // kita jangan timpa statusnya agar centangnya tidak hilang!
+    if (existing && existing.is_completed === 1) {
+        return false; // Bukan tugas baru & biarkan tetap selesai
+    }
+
     await run(`
         INSERT INTO assignments (jid, event_id, course_name, title, description, deadline, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(jid, event_id) DO UPDATE SET
-        course_name=excluded.course_name, title=excluded.title, deadline=excluded.deadline
+        course_name = excluded.course_name, 
+        title = excluded.title, 
+        deadline = excluded.deadline
+        -- Perhatikan: kolom is_completed sengaja TIDAK disentuh di sini agar centang aman!
     `, [jid, event.id, event.course?.fullname || 'Mata Kuliah', event.name, event.description || '', event.timesort, Math.floor(Date.now() / 1000)]);
 
-    return !existing; // true jika item baru
+    return !existing; // true jika ini benar-benar tugas baru
 }
 
 async function getPendingAssignments(jid) {
-    return await all(`SELECT * FROM assignments WHERE jid = ? AND is_completed = 0 ORDER BY deadline ASC`, [jid]);
+    return await all(`
+        SELECT a.* FROM assignments a
+        JOIN user_courses uc ON a.jid = uc.jid AND a.course_name = uc.course_name
+        WHERE a.jid = ? AND a.is_completed = 0 AND uc.is_active = 1
+        ORDER BY a.deadline ASC
+    `, [jid]);
 }
 
 async function markAssignmentCompleted(jid, eventId) {
@@ -129,6 +205,10 @@ async function getAssignmentsNearDeadline() {
     `, [now, threeHoursLater]);
 }
 
+async function clearUserAssignments(jid) {
+    return await run(`DELETE FROM assignments WHERE jid = ?`, [jid]);
+}
+
 module.exports = { 
     saveSimaAuth, 
     saveElearningAuth, 
@@ -136,10 +216,15 @@ module.exports = {
     getAllElearningUsers,
     getAllSimaUsers,
     deleteAuth,
+    saveUserCourse,
+    getUserCourses,
+    getActiveUserCourses,
+    toggleUserCourseStatus,
     upsertAssignment,
     getPendingAssignments,
     markAssignmentCompleted,
     cleanupCompletedAssignments,
     mark3hNotified,
-    getAssignmentsNearDeadline
+    getAssignmentsNearDeadline,
+    clearUserAssignments
 };

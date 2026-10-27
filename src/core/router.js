@@ -43,6 +43,7 @@ const reactionRoutes = {
 async function handleMessage(ctx) {
     if (ctx.text.toLowerCase() === "ping") {
         return await ctx.reply("Pong!");
+
     }
 
     // STATE CHECKER

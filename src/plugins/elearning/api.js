@@ -69,4 +69,13 @@ async function getActionEvents(token, timesortfrom) {
     });
 }
 
-module.exports = { getSiteInfo, getCourses, getActionEvents };
+/**
+ * Mengambil seluruh isi konten (sections & modules) dari suatu mata kuliah
+ * @param {string} token 
+ * @param {number} courseid ID Mata Kuliah di Moodle
+ */
+async function getCourseContents(token, courseid) {
+    return await callMoodleApi('core_course_get_contents', token, { courseid });
+}
+
+module.exports = { getSiteInfo, getCourses, getActionEvents, getCourseContents };

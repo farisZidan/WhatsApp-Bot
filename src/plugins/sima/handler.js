@@ -1,5 +1,6 @@
 // src/plugins/sima/handler.js
 const service = require('./service');
+const messageHelper = require('../../utils/messageHelper');
 
 async function handleListJadwal(ctx) {
     await ctx.reply("⏳ Sedang memuat jadwal dan presensi hari ini...");
@@ -33,14 +34,14 @@ async function handleManualAbsen(ctx) {
         if (!token) return await ctx.reply("❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.");
 
         const resultText = await service.executeManualAbsen(username, token);
-        await ctx.reply(resultText);
+        await messageHelper.sendSafeMessage(ctx.sock, ctx.sender, { text: resultText });
 
     } catch (error) {
         if (error.message === 'TOKEN_INVALID') {
-            await ctx.reply("❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*.");
+            await messageHelper.sendSafeMessage(ctx.sock, ctx.sender, { text: "❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*." });
         } else {
             console.error("[SIMA MANUAL ABSEN ERROR]:", error);
-            await ctx.reply("❌ Gagal menjalankan presensi manual.");
+            await messageHelper.sendSafeMessage(ctx.sock, ctx.sender, { text: "❌ Gagal menjalankan presensi manual." });
         }
     }
 }

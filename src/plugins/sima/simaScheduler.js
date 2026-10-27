@@ -3,7 +3,7 @@ const scheduler = require('../../core/scheduler');
 const db = require('../../core/database');
 const api = require('./api');
 const service = require('./service');
-const { messageHelper } = require('../../utils/messageHelper');
+const messageHelper = require('../../utils/messageHelper');
 
 function initSimaTasks(sock) {
     scheduler.register('*/15 8-15 * * *', 'SIMA: Auto Presensi', async () => {

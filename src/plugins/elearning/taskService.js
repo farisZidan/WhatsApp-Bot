@@ -2,37 +2,47 @@
 const api = require('./api');
 const db = require('../../core/database');
 
-const SEMESTER_START_TIMESTAMP = Math.floor(new Date('2026-02-01T00:00:00').getTime() / 1000);
-
 /**
- * Sinkronisasi tugas Moodle user ke Database lokal dengan metode rekonsiliasi pembanding
+ * Sinkronisasi tugas & kuis dalam 1 request tunggal menggunakan Calendar Action Events API
  */
 async function syncUserTasks(jid, token) {
     try {
-        const result = await api.getActionEvents(token, SEMESTER_START_TIMESTAMP);
-        const events = result?.events || [];
         const newTasks = [];
+        const currentTimestamp = Math.floor(Date.now() / 1000);
         
-        // Buat Set berisi ID event aktif dari Moodle untuk pencarian cepat (O(1))
-        const moodleEventIds = new Set(events.map(e => e.id));
+        // Ambil event mulai dari 30 hari yang lalu agar tugas yang belum lewat tetap terambil
+        const timesortfrom = currentTimestamp - (30 * 86400);
 
-        // 1. Masukkan atau perbarui tugas aktif yang dikirim Moodle
-        for (const event of events) {
-            if (event.course?.hidden) continue;
-
-            const isNew = await db.upsertAssignment(jid, event);
-            if (isNew) {
-                newTasks.push(event);
-            }
+        // 🎯 1 KALI TEMBAK API UNTUK SEMUA MATKUL SEKALIGUS
+        const response = await api.getActionEvents(token, timesortfrom);
+        
+        if (!response || !Array.isArray(response.events)) {
+            console.log(`[TASK SYNC] Tidak ada event tugas yang ditemukan dari API.`);
+            return [];
         }
 
-        // 2. REKONSILIASI: Cek tugas pending di DB lokal
-        const pendingTasks = await db.getPendingAssignments(jid);
-        for (const task of pendingTasks) {
-            // Jika tugas di DB lokal TIDAK ADA lagi di respons Moodle, berarti sudah selesai/hilang
-            if (!moodleEventIds.has(task.event_id)) {
-                console.log(`[TASK SYNC] Tugas "${task.title}" (${task.event_id}) sudah tidak ada di Moodle. Menandai selesai...`);
-                await db.markAssignmentCompleted(jid, task.event_id);
+        for (const event of response.events) {
+            // Filter modul: Hanya ambil assign (tugas) atau quiz (kuis)
+            if (!['assign', 'quiz'].includes(event.modulename)) continue;
+
+            const eventId = event.id;
+            const title = event.name;
+            const courseName = event.course?.fullname || 'Mata Kuliah';
+            const description = event.description || '';
+            const deadline = event.timesort || event.timestart || (currentTimestamp + (14 * 86400));
+
+            const eventData = {
+                id: eventId,
+                course: { fullname: courseName },
+                name: title,
+                description: description,
+                timesort: deadline
+            };
+
+            // Masukkan ke database lokal (cek apakah tugas baru)
+            const isNew = await db.upsertAssignment(jid, eventData);
+            if (isNew) {
+                newTasks.push(eventData);
             }
         }
 
@@ -43,9 +53,6 @@ async function syncUserTasks(jid, token) {
     }
 }
 
-/**
- * Format timestamp ke format string Indonesia
- */
 function formatDate(unixTimestamp) {
     const date = new Date(unixTimestamp * 1000);
     return date.toLocaleString('id-ID', {
@@ -59,10 +66,7 @@ function formatDate(unixTimestamp) {
     });
 }
 
-/**
- * Menyusun daftar tugas menjadi pesan siap kirim
- */
-function formatTaskList(tasks, titleHeader = "📌 *DAFTAR TUGAS BELUM SELESAI*") {
+function formatTaskList(tasks, titleHeader = "📌 *DAFTAR TUGAS BARU / BELUM SELESAI*") {
     if (!tasks || tasks.length === 0) {
         return `✅ *Semua Tugas Selesai!*\nTidak ada penugasan tertunda saat ini.`;
     }
@@ -81,12 +85,12 @@ function formatTaskList(tasks, titleHeader = "📌 *DAFTAR TUGAS BELUM SELESAI*"
         msg += `└ 🆔 ID Tugas: \`${task.id}\`\n\n`;
     });
 
-    msg += `💡 _Ketik \`.tugas selesai <ID>\` jika tugas sudah kamu kerjakan._`;
+    msg += `💡 _Ketik \`.tugas selesai <ID1> <ID2> ...\` jika tugas sudah dikerjakan._`;
     return msg.trim();
 }
 
 module.exports = {
-    SEMESTER_START_TIMESTAMP,
+    SEMESTER_START_TIMESTAMP: Math.floor(new Date('2026-09-01T00:00:00').getTime() / 1000),
     syncUserTasks,
     formatDate,
     formatTaskList
