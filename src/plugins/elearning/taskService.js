@@ -3,17 +3,30 @@ const api = require('./api');
 const db = require('../../core/database');
 
 /**
- * Sinkronisasi tugas & kuis dalam 1 request tunggal menggunakan Calendar Action Events API
+ * Sinkronisasi tugas & kuis dalam 1 request tunggal menggunakan Calendar Action Events API,
+ * difilter berdasarkan mata kuliah aktif user di database lokal.
  */
 async function syncUserTasks(jid, token) {
     try {
         const newTasks = [];
         const currentTimestamp = Math.floor(Date.now() / 1000);
         
+        // 1. Ambil daftar mata kuliah aktif user dari database
+        const activeCourses = await db.getActiveUserCourses(jid);
+        if (!activeCourses || activeCourses.length === 0) {
+            console.log(`[TASK SYNC] User ${jid} tidak memiliki mata kuliah aktif.`);
+            return [];
+        }
+
+        // Buat Set berisi nama mata kuliah aktif (normalisasi lowercase & trim agar akurat)
+        const activeCourseNames = new Set(
+            activeCourses.map(c => c.course_name.trim().toLowerCase())
+        );
+        
         // Ambil event mulai dari 30 hari yang lalu agar tugas yang belum lewat tetap terambil
         const timesortfrom = currentTimestamp - (30 * 86400);
 
-        // 🎯 1 KALI TEMBAK API UNTUK SEMUA MATKUL SEKALIGUS
+        // 2. Tembak API Moodle 1 kali untuk mendapatkan semua event kalender
         const response = await api.getActionEvents(token, timesortfrom);
         
         if (!response || !Array.isArray(response.events)) {
@@ -25,9 +38,15 @@ async function syncUserTasks(jid, token) {
             // Filter modul: Hanya ambil assign (tugas) atau quiz (kuis)
             if (!['assign', 'quiz'].includes(event.modulename)) continue;
 
+            const courseName = event.course?.fullname || '';
+
+            // 3. 🎯 FILTER MATAKULIAH AKTIF: Lewati jika matkul dinonaktifkan oleh user
+            if (!activeCourseNames.has(courseName.trim().toLowerCase())) {
+                continue;
+            }
+
             const eventId = event.id;
             const title = event.name;
-            const courseName = event.course?.fullname || 'Mata Kuliah';
             const description = event.description || '';
             const deadline = event.timesort || event.timestart || (currentTimestamp + (14 * 86400));
 
@@ -39,7 +58,7 @@ async function syncUserTasks(jid, token) {
                 timesort: deadline
             };
 
-            // Masukkan ke database lokal (cek apakah tugas baru)
+            // 4. Masukkan ke database lokal (cek apakah tugas baru)
             const isNew = await db.upsertAssignment(jid, eventData);
             if (isNew) {
                 newTasks.push(eventData);

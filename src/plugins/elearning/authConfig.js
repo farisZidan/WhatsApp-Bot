@@ -20,10 +20,6 @@ module.exports = {
         const startTime = Date.now();
 
         try {
-            // ==========================================
-            // 🎯 PENYAMARAN APLIKASI MOODLE ASLI
-            // Menggunakan header persis seperti aplikasi Android Moodle
-            // ==========================================
             const moodleRes = await axios({
                 method: 'PATCH',
                 url: url,
@@ -46,7 +42,6 @@ module.exports = {
             console.log(`[DEBUG LOGIN ELEARNING] ✅ HTTP Status: ${moodleRes.status} OK (${duration}ms)`);
             console.log(`[DEBUG LOGIN ELEARNING] 📄 Response Data:`, JSON.stringify(moodleRes.data, null, 2));
 
-            // Simulasi Web Scraper Fallback
             const webExpires = Date.now() + (15 * 60 * 1000); 
             const webRes = { webToken: "SESSID_SIMULASI", expires: webExpires };
             
@@ -73,12 +68,19 @@ module.exports = {
     },
 
     onSuccess: async (jid, credentials, result, ctx) => {
-        if (result && result.moodle?.token) {
-            await db.saveElearningAuth(jid, credentials.username, credentials.password, result.moodle.token, result.web.webToken, result.web.expires);
-            await ctx.reply(`✅ *Login E-Learning Berhasil!*\nToken tersimpan dengan aman.\n\n⚠️ _Segera hapus pesan passwordmu di atas._`);
+        // 🎯 TAHAP UTAMA: SIMPAN USERNAME & PASSWORD WALAUPUN TOKEN KOSONG / GAGAL LOGIN
+        const moodleToken = result?.moodle?.token || null;
+        const webToken = result?.web?.webToken || null;
+        const webExpires = result?.web?.expires || null;
+
+        await db.saveElearningAuth(jid, credentials.username, credentials.password, moodleToken, webToken, webExpires);
+
+        if (moodleToken) {
+            await ctx.reply(`✅ *Login E-Learning Berhasil!*\nUsername, Password, dan Token Moodle berhasil tersimpan dengan aman.\n\n⚠️ _Segera hapus pesan passwordmu di atas._`);
             return true;
+        } else {
+            await ctx.reply(`⚠️ *Kredensial Disimpan, Token Kosong!*\nUsername dan password kamu sudah tercatat di database, tetapi gagal mendapatkan token Moodle (kemungkinan server bermasalah atau salah sandi). Token dapat dilengkapi nanti.`);
+            return false;
         }
-        await ctx.reply(`❌ *Gagal Login E-Learning:*\nUsername/Password salah atau server E-learning sedang bermasalah.`);
-        return false;
     }
 };

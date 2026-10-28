@@ -69,13 +69,16 @@ async function saveSimaAuth(jid, user, pass, token) {
     `, [jid, user, pass, token]);
 }
 
-async function saveElearningAuth(jid, user, pass, moodleToken, webToken, webExpires) {
+async function saveElearningAuth(jid, user, pass, moodleToken = null, webToken = null, webExpires = null) {
     await run(`
         INSERT INTO users (jid, el_user, el_pass, el_moodle_token, el_web_token, el_web_expires) 
         VALUES (?, ?, ?, ?, ?, ?) 
         ON CONFLICT(jid) DO UPDATE SET 
-        el_user=excluded.el_user, el_pass=excluded.el_pass, 
-        el_moodle_token=excluded.el_moodle_token, el_web_token=excluded.el_web_token, el_web_expires=excluded.el_web_expires
+        el_user = excluded.el_user, 
+        el_pass = excluded.el_pass, 
+        el_moodle_token = COALESCE(excluded.el_moodle_token, users.el_moodle_token), 
+        el_web_token = COALESCE(excluded.el_web_token, users.el_web_token), 
+        el_web_expires = COALESCE(excluded.el_web_expires, users.el_web_expires)
     `, [jid, user, pass, moodleToken, webToken, webExpires]);
 }
 
