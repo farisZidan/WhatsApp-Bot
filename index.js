@@ -6,66 +6,82 @@ const scheduler = require('./src/core/scheduler');
 const { initElearningTasks } = require('./src/plugins/elearning/elearningScheduler');
 const { initSimaTasks } = require('./src/plugins/sima/simaScheduler');
 
+// 1. Buat wadah socket aktif global (Socket Proxy)
+let activeSock = null;
+const sockProxy = {
+    get ws() { return activeSock; },
+    async sendMessage(jid, content, options) {
+        if (!activeSock) throw new Error("Socket WhatsApp belum terhubung!");
+        return activeSock.sendMessage(jid, content, options);
+    },
+    // Teruskan method/property lain jika dibutuhkan plugin
+    ev: {
+        on(event, listener) {
+            if (activeSock) activeSock.ev.on(event, listener);
+        }
+    }
+};
+
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState('./auth_info');
     
     const sock = makeWASocket({
         auth: state,
-        // printQRInTerminal: true, // 2. HAPUS atau komen baris ini agar peringatannya hilang
     });
+
+    // Perbarui referensi socket aktif setiap kali koneksi baru dibuat
+    activeSock = sock;
 
     sock.ev.on('creds.update', saveCreds);
 
-    // ==========================================
-    // 3. TAMBAHKAN LISTENER KONEKSI DI SINI
-    // ==========================================
     sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect, qr } = update;
 
-        // Jika Baileys mengirimkan string QR, cetak ke terminal
         if (qr) {
             console.log('\nScan QR Code di bawah ini menggunakan WhatsApp-mu:');
             qrcode.generate(qr, { small: true }); 
         }
 
-        // Pantau status koneksi
         if (connection === 'close') {
             const shouldReconnect = lastDisconnect.error?.output?.statusCode !== 401;
-            console.log('Koneksi terputus! Reconnecting:', shouldReconnect);
-            // Jika error bukan karena logout (401), coba restart bot
+            console.log('Koneksi terputus! Reconnecting dalam 3 detik:', shouldReconnect);
+            
+            // 2. Gunakan setTimeout agar tidak terjadi penumpukan stack rekursi
             if (shouldReconnect) {
-                startBot();
+                setTimeout(() => startBot(), 3000);
             }
         } else if (connection === 'open') {
             console.log('✅ Bot berhasil terhubung ke WhatsApp!');
-
-            initElearningTasks(sock);
-            initSimaTasks(sock); // Jika ada plugin lain, panggil di sini
-
-            scheduler.startAll(); // Mulai semua task yang sudah didaftarkan
         }
     });
 
     // EVENT LISTENER UTAMA (Pesan Masuk)
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        // Abaikan pesan jika bukan pesan baru
         if (type !== 'notify') return;
         
         const m = messages[0];
-        if (!m.message) return; // Abaikan pesan kosong
+        if (!m.message) return;
 
         try {
-            // 1. Lewatkan ke Light Normalizer
             const ctx = await normalizer.buildContext(sock, m);
-            if (!ctx) return; // Abaikan jika ditarik/dihapus
+            if (!ctx) return;
 
-            // 2. Lempar ke Router O(1)
             await router.handleMessage(ctx);
-            
         } catch (error) {
             console.error("Gagal memproses pesan:", error);
         }
     });
 }
 
+// =========================================================================
+// 3. INISIALISASI TASK & SCHEDULER HANYA SEKALI DI AWAL APLIKASI
+// =========================================================================
+// Menggunakan sockProxy memastikan cron/scheduler tidak mendaftarkan task duplikat
+// dan selalu otomatis menggunakan socket terbaru saat reconnect.
+initElearningTasks(sockProxy);
+initSimaTasks(sockProxy);
+
+scheduler.startAll(); // Mulai semua task latar belakang
+
+// Jalankan bot pertama kali
 startBot();
