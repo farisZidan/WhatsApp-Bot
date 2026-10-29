@@ -146,6 +146,21 @@ async function buildContext(sock, m) {
         }
     }
 
+    if (isReaction && reactionTargetId) {
+        const reactedAlbumPayloads = await mediaStore.getAlbumChildrenPayloads(reactionTargetId);
+        
+        if (reactedAlbumPayloads) {
+            console.log(`[NORMALIZER] 🖼️ Reaksi pada Album Parent! Menarik ${reactedAlbumPayloads.length} media dari album.`);
+            const { albumChildren, ...cleanCtx } = finalCtx;
+            
+            return reactedAlbumPayloads.map(payload => ({
+                ...cleanCtx,
+                hasMedia: true,
+                downloadMedia: async () => await downloader.downloadMedia(payload)
+            }));
+        }
+    }
+
     return finalCtx;
 }
 
