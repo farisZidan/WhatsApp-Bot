@@ -41,9 +41,12 @@ const reactionRoutes = {
 };
 
 async function handleMessage(ctx) {
+    if (!ctx.text || typeof ctx.text !== 'string') {
+        ctx.text = ''; // Fallback aman
+    }
+
     if (ctx.text.toLowerCase() === "ping") {
         return await ctx.reply("Pong!");
-
     }
 
     // STATE CHECKER

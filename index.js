@@ -57,19 +57,29 @@ async function startBot() {
 
     // EVENT LISTENER UTAMA (Pesan Masuk)
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-        
-        const m = messages[0];
-        if (!m.message) return;
+    if (type !== 'notify') return;
+    
+    const m = messages[0];
+    if (!m.message) return;
 
-        try {
-            const ctx = await normalizer.buildContext(sock, m);
-            if (!ctx) return;
+    try {
+        // buildContext bisa mengembalikan 1 objek ATAU Array (jika album dipecah)
+        const result = await normalizer.buildContext(sock, m);
+        if (!result) return;
 
-            await router.handleMessage(ctx);
-        } catch (error) {
-            console.error("Gagal memproses pesan:", error);
+        // Cek apakah hasilnya berupa Array (hasil pecahan album)
+        if (Array.isArray(result)) {
+            for (const ctx of result) {
+                await router.handleMessage(ctx);
+            }
+        } else {
+            // Jika bukan album, proses sebagai context tunggal biasa
+            await router.handleMessage(result);
         }
+        
+    } catch (error) {
+        console.error("Gagal memproses pesan:", error);
+    }
     });
 }
 
