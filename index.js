@@ -1,3 +1,4 @@
+require("dotenv").config({ path: "./data/.env" }) // Load variabel lingkungan dari .env
 const { makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const normalizer = require('./src/core/normalizer');

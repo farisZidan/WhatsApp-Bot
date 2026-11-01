@@ -5,6 +5,8 @@ auth_info
 *.db
 database_mahasiswa.db
 tmp/message_cache.json
+data/
+whitelist.json
 
 # Node modules & Logs
 node_modules
