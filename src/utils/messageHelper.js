@@ -1,37 +1,64 @@
-// Contoh rancangan di dalam satu file atau dipecah per fungsi:
+// src/utils/messageHelper.js
 
-// 1. Kategori Kirim ke Kontak Personal
-async function sendSafeMessage(sock, jid, content, maxAttempts = 12, intervalMs = 5000) {
-    let attempt = 0;
-    
-    while (attempt < maxAttempts) {
-        attempt++;
-        try {
-            // Coba kirim pesan lewat socket WhatsApp
-            const result = await sock.sendMessage(jid, content);
-            if (attempt > 1) {
-                console.log(`[WA Safe Send] Pesan berhasil terkirim ke ${jid} setelah percobaan ke-${attempt}`);
-            }
-            return result; // Berhasil, keluar dari fungsi
-        } catch (error) {
-            console.warn(`[WA Safe Send] Socket belum siap/terputus (Percobaan ${attempt}/${maxAttempts}). Menunggu ${intervalMs / 1000} detik...`);
-            
-            // Tunggu sebelum mencoba ulang (default: jeda 5 detik per percobaan)
-            await new Promise(resolve => setTimeout(resolve, intervalMs));
-        }
+/**
+ * Mengirim pesan secara aman dengan mekanisme percobaan ulang (retry) jika koneksi terputus.
+ * @param {Object} sock - Instance socket WhatsApp
+ * @param {String} jid - Target JID (Bisa JID Personal atau Group JID @g.us)
+ * @param {Object} content - Konten pesan (misal: { text: "Halo" })
+ * @param {Object} [quotedMessage] - (Opsional) Objek pesan asli jika ingin melakukan reply / quote
+ * @param {Number} maxAttempts - Maksimal percobaan (default: 12)
+ * @param {Number} intervalMs - Jeda antar percobaan dalam milidetik (default: 5000)
+ */
+async function sendSafeMessage(
+  sock,
+  jid,
+  content,
+  quotedMessage = null,
+  maxAttempts = 12,
+  intervalMs = 5000,
+) {
+  let attempt = 0
+  const options = {}
+
+  // Jika ada objek pesan yang ingin dikutip (reply), masukkan ke options
+  if (quotedMessage) {
+    options.quoted = quotedMessage
+  }
+
+  while (attempt < maxAttempts) {
+    attempt++
+    try {
+      const result = await sock.sendMessage(jid, content, options)
+      if (attempt > 1) {
+        console.log(
+          `[WA Safe Send] Pesan berhasil terkirim ke ${jid} setelah percobaan ke-${attempt}`,
+        )
+      }
+      return result
+    } catch (error) {
+      console.warn(
+        `[WA Safe Send] Socket belum siap/terputus untuk ${jid} (Percobaan ${attempt}/${maxAttempts}). Menunggu ${intervalMs / 1000} detik...`,
+      )
+      await new Promise((resolve) => setTimeout(resolve, intervalMs))
     }
-    
-    console.error(`[WA Safe Send] Gagal total mengirim pesan ke ${jid} setelah ${maxAttempts} percobaan.`);
+  }
+
+  console.error(
+    `[WA Safe Send] Gagal total mengirim pesan ke ${jid} setelah ${maxAttempts} percobaan.`,
+  )
 }
 
-// 2. Kategori Kirim ke Grup (Rencana Kedepan)
-async function sendGroupMessage(sock, groupJid, content) { console.log('Fungsi masih dalam pengembangan') }
+// Alias untuk memperjelas penggunaan di kode lain
+async function sendGroupMessage(sock, groupJid, content, quotedMessage = null) {
+  return await sendSafeMessage(sock, groupJid, content, quotedMessage)
+}
 
-// 3. Kategori Reply Pesan (Rencana Kedepan)
-async function replyMessage(sock, jid, content, targetMessageKey) { console.log('Fungsi masih dalam pengembangan') }
+async function replyMessage(sock, jid, content, targetMessageKey) {
+  return await sendSafeMessage(sock, jid, content, targetMessageKey)
+}
 
 module.exports = {
-    sendSafeMessage,
-    sendGroupMessage,
-    replyMessage
-};
+  sendSafeMessage,
+  sendGroupMessage,
+  replyMessage,
+}
