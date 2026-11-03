@@ -135,8 +135,10 @@ async function handleCheckTasks(ctx) {
         "❌ Silakan daftarkan token terlebih dahulu via '*.elearning token <token>*'.",
       )
 
+    // Sinkronisasi tugas & auto-cleanup tugas yang sudah dicentang di web Moodle
     await taskService.syncUserTasks(ctx.sender, token)
 
+    // Ambil daftar tugas pending terbaru
     const pendingTasks = await db.getPendingAssignments(ctx.sender)
     const responseText = taskService.formatTaskList(pendingTasks)
 
@@ -228,7 +230,8 @@ async function execute(ctx) {
           "> *.elearning list* - Atur daftar mata kuliah aktif\n" +
           "> *.elearning toggle <ID1> <ID2> ...* - Aktif/Nonaktifkan banyak matkul\n" +
           "> *.tugas cek* - Memeriksa semua tugas tertunda\n" +
-          "> *.tugas selesai <ID1> <ID2> ...* - Tandai banyak tugas selesai",
+          "> *.tugas selesai <ID1> <ID2> ...* - Tandai banyak tugas selesai\n" +
+          "> *.tugas delete * - Hapus semua tugas di database",
       )
   }
 }
