@@ -32,6 +32,7 @@ const commandRoutes = {
   // Rute SIMA & Presensi
   sima: { handler: simaPlugin.execute, auth: true, scope: "whitelist" },
   absen: { handler: simaPlugin.execute, auth: true, scope: "whitelist" },
+  jadwal: { handler: simaPlugin.execute, auth: true, scope: "whitelist" },
 
   // Rute WHITELIST (Admin-only)
   whitelist: { handler: whitelistPlugin.execute, auth: false, scope: "admin" },
@@ -49,7 +50,7 @@ async function handleMessage(ctx) {
     ctx.text = "" // Fallback aman
   }
 
-  if (ctx.text.toLowerCase() === "ping") {
+  if (ctx.text.toLowerCase() === "ping" || ctx.text.toLowerCase() === ".ping") {
     return await ctx.reply("Pong!")
   }
 

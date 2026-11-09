@@ -15,7 +15,7 @@ async function handleListJadwal(ctx) {
         "❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.",
       )
 
-    const text = await service.formatJadwalList(username, token)
+    const text = await service.getSchedule(username, token)
     await ctx.reply(text)
   } catch (error) {
     if (error.message === "TOKEN_INVALID") {
@@ -65,6 +65,9 @@ async function execute(ctx) {
 
   if (!subCommand && ctx.text.trim().toLowerCase() === ".absen") {
     return await handleManualAbsen(ctx)
+  }
+  if (!subCommand && ctx.text.trim().toLowerCase() === ".jadwal") {
+    return await handleListJadwal(ctx)
   }
 
   switch (subCommand) {
