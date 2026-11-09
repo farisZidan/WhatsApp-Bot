@@ -39,23 +39,23 @@ function formatScheduleList(schedules) {
     }
     msg += `   📌  Status: ${statusBadge}\n`
 
-    // Detail Jam & Ruang
-    msg += `   ⏰  ${jamStr} WIB\n`
-    msg += `   🏛️  ${item.ruang || "-"}\n`
+    // Detail Jam & Ruang Praktikum
+    msg += `   ⏰  ${jamStr} WIB - 🏛️  ${item.ruang || "-"}\n`
+    msg += `   ⚒️  ${item.ket_jadwal}\n`
 
     // Penanganan Dosen Ganda dengan Emoji Sejajar
     const dosen1 = item.nm_dosen1 || item.dosen || ""
     const dosen2 = item.nm_dosen2 || ""
 
     if (dosen1) {
-      msg += `   👨‍🏫  ${dosen1}\n`
+      msg += `   🗣️  ${dosen1}\n`
     }
     if (dosen2 && dosen2.trim() !== "") {
       // Baris kedua dosen diberi emoji penyeimbang agar sejajar rapi
-      msg += `   👨‍🏫  ${dosen2}\n`
+      msg += `   🤸  ${dosen2}\n`
     }
     if (!dosen1 && !dosen2) {
-      msg += `   👨‍🏫  -\n`
+      msg += `   🏋️  -\n`
     }
 
     // Keterangan / Catatan Kaki bergaya "Kotak/Blockquote" (Mepet ke kiri dengan garis vertikal │)
