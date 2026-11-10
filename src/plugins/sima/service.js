@@ -58,9 +58,23 @@ function formatScheduleList(schedules) {
       msg += `   🏋️  -\n`
     }
 
-    // Keterangan / Catatan Kaki bergaya "Kotak/Blockquote" (Mepet ke kiri dengan garis vertikal │)
+    // Keterangan Kondisional Berdasarkan Panjang Karakter
     if (item.keterangan && item.keterangan.trim() !== "") {
-      msg += `\n${item.keterangan}\n`
+      const ketText = item.keterangan.trim()
+      const CHAR_LIMIT = 23 // Batas karakter pemisah antara pengumuman singkat vs teks panjang
+
+      if (ketText.length <= CHAR_LIMIT && !ketText.includes("\n")) {
+        // Jika pendek (misal: "UAS", "Libur"), tampilkan dengan label pengantar
+        msg += `   📝 Keterangan: ${ketText}\n`
+      } else {
+        // Jika panjang (misal: link Zoom & instruksi), tampilkan bersih tanpa label pengantar
+        const formattedKet = ketText
+          .split("\n")
+          .map((line) => `      │ ${line}`)
+          .join("\n")
+
+        msg += `${formattedKet}\n`
+      }
     }
 
     // Jarak antar mata kuliah

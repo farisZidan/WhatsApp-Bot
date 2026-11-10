@@ -4,7 +4,7 @@
  * Mengirim pesan secara aman dengan mekanisme percobaan ulang (retry) jika koneksi terputus.
  * @param {Object} sock - Instance socket WhatsApp
  * @param {String} jid - Target JID (Bisa JID Personal atau Group JID @g.us)
- * @param {Object} content - Konten pesan (misal: { text: "Halo" })
+ * @param {Object} content - Konten pesan (misal: { text: "Halo" } atau { sticker: ... })
  * @param {Object} [quotedMessage] - (Opsional) Objek pesan asli jika ingin melakukan reply / quote
  * @param {Number} maxAttempts - Maksimal percobaan (default: 12)
  * @param {Number} intervalMs - Jeda antar percobaan dalam milidetik (default: 5000)
@@ -57,8 +57,19 @@ async function replyMessage(sock, jid, content, targetMessageKey) {
   return await sendSafeMessage(sock, jid, content, targetMessageKey)
 }
 
+// Helper khusus pengiriman stiker yang aman
+async function sendSticker(sock, jid, stickerContent, quotedMessage = null) {
+  return await sendSafeMessage(
+    sock,
+    jid,
+    { sticker: stickerContent },
+    quotedMessage,
+  )
+}
+
 module.exports = {
   sendSafeMessage,
   sendGroupMessage,
   replyMessage,
+  sendSticker,
 }

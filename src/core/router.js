@@ -1,15 +1,19 @@
 // src/core/router.js
 const authPlugin = require("./authUniversal")
+const db = require("./database")
 const stickerPlugin = require("../plugins/sticker/handler")
 const mediaPlugin = require("../plugins/media/handler")
 const elearningPlugin = require("../plugins/elearning/handler")
 const simaPlugin = require("../plugins/sima/handler")
 const whitelistPlugin = require("../core/whitelist/handler")
+const pingHandler = require("../core/ping/handler")
 
 const admin = (process.env.ADMIN || "").split(",").map((id) => id.trim())
 
 // RUTE UNTUK COMMAND TEKS
 const commandRoutes = {
+  ping: { handler: pingHandler.handlePing, auth: false, scope: "all" },
+
   s: { handler: stickerPlugin.execute, auth: false, scope: "all" },
   sticker: { handler: stickerPlugin.execute, auth: false, scope: "all" },
 
@@ -26,7 +30,11 @@ const commandRoutes = {
   logout: { handler: authPlugin.logout, auth: false, scope: "whitelist" },
 
   // Rute E-Learning & Tugas
-  elearning: {handler: elearningPlugin.execute, auth: true, scope: "whitelist" },
+  elearning: {
+    handler: elearningPlugin.execute,
+    auth: true,
+    scope: "whitelist",
+  },
   tugas: { handler: elearningPlugin.execute, auth: true, scope: "whitelist" },
 
   // Rute SIMA & Presensi
@@ -43,15 +51,12 @@ const reactionRoutes = {
   "🖼️": { handler: stickerPlugin.execute, auth: false, scope: "all" },
   "🎨": { handler: stickerPlugin.execute, auth: false, scope: "all" },
   "🔥": { handler: mediaPlugin.saveMedia, auth: false, scope: "admin" },
+  "🏓": { handler: pingHandler.handlePing, auth: false, scope: "all" },
 }
 
 async function handleMessage(ctx) {
   if (!ctx.text || typeof ctx.text !== "string") {
     ctx.text = "" // Fallback aman
-  }
-
-  if (ctx.text.toLowerCase() === "ping" || ctx.text.toLowerCase() === ".ping") {
-    return await ctx.reply("Pong!")
   }
 
   // STATE CHECKER: Auth / Login Wizard
@@ -73,6 +78,11 @@ async function handleMessage(ctx) {
     commandName = `Reaction [${cleanEmoji}]`
   } else if (ctx.text.startsWith(".")) {
     const [cmd, ...args] = ctx.text.slice(1).trim().split(/ +/)
+    commandName = cmd.toLowerCase()
+    route = commandRoutes[commandName]
+    ctx.args = args
+  } else if (ctx.text.toLowerCase().startsWith("ping")) {
+    const [cmd, ...args] = ctx.text.trim().split(/ +/)
     commandName = cmd.toLowerCase()
     route = commandRoutes[commandName]
     ctx.args = args
@@ -133,7 +143,7 @@ async function handleMessage(ctx) {
   // ==========================================
   if (route.auth) {
     // 🎯 BERSIH & RAPI: ctx.sender dijamin berisi JID individu asli pengirim
-    const userDb = await require("./database").getUserAuth(ctx.sender)
+    const userDb = await db.getUserAuth(ctx.sender)
 
     if (!userDb) {
       if (!ctx.isReaction) {
