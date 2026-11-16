@@ -4,7 +4,7 @@ const messageHelper = require("../../utils/messageHelper")
 
 async function handlePing(ctx) {
   let subCommand = ""
-  if (ctx.reactionEmoji) {
+  if (ctx.isReaction) {
     subCommand = "set"
   } else {
     const args = ctx.args || []
@@ -16,13 +16,23 @@ async function handlePing(ctx) {
   switch (subCommand) {
     case "set": {
       const result = await service.handleSetSticker(ctx)
-      await ctx.reply(result.message)
+      await messageHelper.replyMessage(
+        ctx.sock,
+        ctx.chat,
+        { text: result.message },
+        ctx.raw,
+      )
       break
     }
 
     case "unset": {
       const result = await service.handleUnsetSticker(ctx)
-      await ctx.reply(result.message)
+      await messageHelper.replyMessage(
+        ctx.sock,
+        ctx.chat,
+        { text: result.message },
+        ctx.raw,
+      )
       break
     }
 
@@ -30,17 +40,17 @@ async function handlePing(ctx) {
       const response = service.getPingResponse()
 
       if (response.type === "sticker") {
-        await messageHelper.sendSafeMessage(
+        await messageHelper.sendSticker(
           ctx.sock,
           ctx.chat,
-          { sticker: response.content },
+          response.content,
           ctx.raw,
         )
       } else {
         await messageHelper.replyMessage(
           ctx.sock,
           ctx.chat,
-          response.content,
+          { text: response.content },
           ctx.raw,
         )
       }
