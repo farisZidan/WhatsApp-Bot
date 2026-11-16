@@ -5,14 +5,16 @@ const stickerPlugin = require("../plugins/sticker/handler")
 const mediaPlugin = require("../plugins/media/handler")
 const elearningPlugin = require("../plugins/elearning/handler")
 const simaPlugin = require("../plugins/sima/handler")
-const whitelistPlugin = require("../core/whitelist/handler")
-const pingHandler = require("../core/ping/handler")
+const whitelistPlugin = require("../plugins/whitelist/handler")
+const pingHandler = require("../plugins/ping/handler")
+const spamHandler = require("../plugins/spam/handler")
 
 const admin = (process.env.ADMIN || "").split(",").map((id) => id.trim())
 
 // RUTE UNTUK COMMAND TEKS
 const commandRoutes = {
   ping: { handler: pingHandler.handlePing, auth: false, scope: "all" },
+  spam: { handler: spamHandler.execute, auth: false, scope: "all" },
 
   s: { handler: stickerPlugin.execute, auth: false, scope: "all" },
   sticker: { handler: stickerPlugin.execute, auth: false, scope: "all" },
@@ -30,11 +32,7 @@ const commandRoutes = {
   logout: { handler: authPlugin.logout, auth: false, scope: "whitelist" },
 
   // Rute E-Learning & Tugas
-  elearning: {
-    handler: elearningPlugin.execute,
-    auth: true,
-    scope: "whitelist",
-  },
+  elearning: { handler: elearningPlugin.execute, auth: true, scope: "whitelist" },
   tugas: { handler: elearningPlugin.execute, auth: true, scope: "whitelist" },
 
   // Rute SIMA & Presensi
