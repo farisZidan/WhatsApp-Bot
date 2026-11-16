@@ -1,7 +1,7 @@
 // src/plugins/elearning/elearningScheduler.js
 const scheduler = require('../../core/scheduler');
 const db = require('../../core/database');
-const taskService = require('./taskService');
+const service = require('./service');
 const messageHelper = require('../../utils/messageHelper');
 
 function initElearningTasks(sock) {
@@ -27,13 +27,13 @@ function initElearningTasks(sock) {
                     }
 
                     console.log(`[ELEARNING CRON] 🔄 Sinkronisasi tugas untuk user: ${user.jid}`);
-                    const newTasks = await taskService.syncUserTasks(user.jid, user.el_moodle_token);
+                    const newTasks = await service.syncUserTasks(user.jid, user.el_moodle_token);
                     
                     if (newTasks && newTasks.length > 0) {
                         console.log(`[ELEARNING CRON] ✨ Ditemukan ${newTasks.length} tugas baru untuk ${user.jid}`);
                         let alertMsg = `📢 *TUGAS BARU DITEMUKAN!*\n\n`;
                         newTasks.forEach(t => {
-                            alertMsg += `📌 *${t.name}*\n└ 📚 ${t.course?.fullname || 'Mata Kuliah'}\n└ 📅 Deadline: ${taskService.formatDate(t.timesort)}\n\n`;
+                            alertMsg += `📌 *${t.name}*\n└ 📚 ${t.course?.fullname || 'Mata Kuliah'}\n└ 📅 Deadline: ${service.formatDate(t.timesort)}\n\n`;
                         });
                         alertMsg += `_Gunakan \`.tugas cek\` untuk melihat seluruh daftar._`;
 
@@ -75,11 +75,11 @@ function initElearningTasks(sock) {
                 try {
                     if (!user.jid || !user.el_moodle_token) continue;
 
-                    await taskService.syncUserTasks(user.jid, user.el_moodle_token);
+                    await service.syncUserTasks(user.jid, user.el_moodle_token);
                     const pendingTasks = await db.getPendingAssignments(user.jid);
 
                     if (pendingTasks && pendingTasks.length > 0) {
-                        const text = taskService.formatTaskList(pendingTasks, "🔔 *RINGKASAN TUGAS RUTIN*");
+                        const text = service.formatTaskList(pendingTasks, "🔔 *RINGKASAN TUGAS RUTIN*");
                         await messageHelper.sendSafeMessage(sock, user.jid, { text });
                         console.log(`[ELEARNING CRON] 📨 Ringkasan tugas dikirim ke ${user.jid}`);
                     }
@@ -111,7 +111,7 @@ function initElearningTasks(sock) {
                         `🚨 *PERINGATAN DEADLINE (< 3 JAM)!*\n\n` +
                         `📌 *${task.title}*\n` +
                         `├ 📚 Matkul: ${task.course_name}\n` +
-                        `└ ⏰ Deadline: ${taskService.formatDate(task.deadline)}\n\n` +
+                        `└ ⏰ Deadline: ${service.formatDate(task.deadline)}\n\n` +
                         `Segera selesaikan tugas ini sebelum ditutup!`;
 
                     await messageHelper.sendSafeMessage(sock, task.jid, { text: alertText });

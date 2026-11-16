@@ -3,8 +3,6 @@ const service = require("./service")
 const messageHelper = require("../../utils/messageHelper")
 
 async function handleListJadwal(ctx) {
-  await ctx.reply("⏳ Sedang memuat jadwal dan presensi hari ini...")
-
   try {
     const token = ctx.userAuth?.sima_token
     const username =
@@ -16,7 +14,7 @@ async function handleListJadwal(ctx) {
       )
 
     const text = await service.getSchedule(username, token)
-    await ctx.reply(text)
+    await messageHelper.sendMessage(ctx.sock, ctx.chat, { text: text })
   } catch (error) {
     if (error.message === "TOKEN_INVALID") {
       await ctx.reply(
@@ -30,8 +28,6 @@ async function handleListJadwal(ctx) {
 }
 
 async function handleManualAbsen(ctx) {
-  await ctx.reply("⏳ Memproses presensi manual untuk semua kelas hari ini...")
-
   try {
     const token = ctx.userAuth?.sima_token
     const username =
@@ -43,17 +39,15 @@ async function handleManualAbsen(ctx) {
       )
 
     const resultText = await service.executeManualAbsen(username, token)
-    await messageHelper.sendSafeMessage(ctx.sock, ctx.chat, {
-      text: resultText,
-    })
+    await messageHelper.sendMessage(ctx.sock, ctx.chat, { text: resultText })
   } catch (error) {
     if (error.message === "TOKEN_INVALID") {
-      await messageHelper.sendSafeMessage(ctx.sock, ctx.chat, {
+      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
         text: "❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*.",
       })
     } else {
       console.error("[SIMA MANUAL ABSEN ERROR]:", error)
-      await messageHelper.sendSafeMessage(ctx.sock, ctx.chat, {
+      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
         text: "❌ Gagal menjalankan presensi manual.",
       })
     }
@@ -66,6 +60,7 @@ async function execute(ctx) {
   if (!subCommand && ctx.text.trim().toLowerCase() === ".absen") {
     return await handleManualAbsen(ctx)
   }
+
   if (!subCommand && ctx.text.trim().toLowerCase() === ".jadwal") {
     return await handleListJadwal(ctx)
   }

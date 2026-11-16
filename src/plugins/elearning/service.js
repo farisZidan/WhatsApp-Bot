@@ -1,4 +1,4 @@
-// src/plugins/elearning/taskService.js
+// src/plugins/elearning/service.js
 const api = require("./api")
 const db = require("../../core/database")
 
