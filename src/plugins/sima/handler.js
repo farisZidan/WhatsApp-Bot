@@ -1,28 +1,30 @@
 // src/plugins/sima/handler.js
 const service = require("./service")
-const messageHelper = require("../../utils/messageHelper")
 
 async function handleListJadwal(ctx) {
   try {
     const token = ctx.userAuth?.sima_token
-    const username =
-      ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim
+    const username = ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim
 
     if (!token)
-      return await ctx.reply(
+      return await ctx.send(
         "❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.",
+        { reply: true },
       )
 
     const text = await service.getSchedule(username, token)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, { text: text })
+    await ctx.send(text, { reply: true })
   } catch (error) {
     if (error.message === "TOKEN_INVALID") {
-      await ctx.reply(
+      await ctx.send(
         "❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*.",
+        { reply: true },
       )
     } else {
       console.error("[SIMA LIST ERROR]:", error)
-      await ctx.reply("❌ Terjadi kesalahan saat mengambil data jadwal SIMA.")
+      await ctx.send("❌ Terjadi kesalahan saat mengambil data jadwal SIMA.", {
+        reply: true,
+      })
     }
   }
 }
@@ -30,26 +32,25 @@ async function handleListJadwal(ctx) {
 async function handleManualAbsen(ctx) {
   try {
     const token = ctx.userAuth?.sima_token
-    const username =
-      ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim
+    const username = ctx.userAuth?.sima_user || ctx.userAuth?.username || ctx.userAuth?.nim
 
     if (!token)
-      return await ctx.reply(
+      return await ctx.send(
         "❌ Token SIMA tidak ditemukan. Silakan login ulang via *.login*.",
+        { reply: true },
       )
 
     const resultText = await service.executeManualAbsen(username, token)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, { text: resultText })
+    await ctx.send(resultText, { reply: true })
   } catch (error) {
     if (error.message === "TOKEN_INVALID") {
-      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*.",
-      })
+      await ctx.send(
+        "❌ Sesi login SIMA kedaluwarsa. Silakan login ulang via *.login*.",
+        { reply: true },
+      )
     } else {
       console.error("[SIMA MANUAL ABSEN ERROR]:", error)
-      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Gagal menjalankan presensi manual.",
-      })
+      await ctx.send("❌ Gagal menjalankan presensi manual.", { reply: true })
     }
   }
 }

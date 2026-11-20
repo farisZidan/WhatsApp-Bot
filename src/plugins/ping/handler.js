@@ -1,6 +1,5 @@
 // src/core/ping/handler.js
 const service = require("./service")
-const messageHelper = require("../../utils/messageHelper")
 
 async function handlePing(ctx) {
   let subCommand = ""
@@ -16,23 +15,13 @@ async function handlePing(ctx) {
   switch (subCommand) {
     case "set": {
       const result = await service.handleSetSticker(ctx)
-      await messageHelper.replyMessage(
-        ctx.sock,
-        ctx.chat,
-        { text: result.message },
-        ctx.raw,
-      )
+      await ctx.send(result.message, {reply: true})
       break
     }
 
     case "unset": {
       const result = await service.handleUnsetSticker(ctx)
-      await messageHelper.replyMessage(
-        ctx.sock,
-        ctx.chat,
-        { text: result.message },
-        ctx.raw,
-      )
+      await ctx.send(result.message, {reply: true})
       break
     }
 
@@ -40,19 +29,9 @@ async function handlePing(ctx) {
       const response = service.getPingResponse()
 
       if (response.type === "sticker") {
-        await messageHelper.sendSticker(
-          ctx.sock,
-          ctx.chat,
-          response.content,
-          ctx.raw,
-        )
+        await ctx.send({ media: response.buffer, type: "sticker", reply: true })
       } else {
-        await messageHelper.replyMessage(
-          ctx.sock,
-          ctx.chat,
-          { text: response.content },
-          ctx.raw,
-        )
+        await ctx.send(response, {reply: true})
       }
       break
     }

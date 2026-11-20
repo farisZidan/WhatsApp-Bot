@@ -18,14 +18,12 @@ const mediaPlugin = {
         const privateJid = adminIds.find(id => id.includes('@s.whatsapp.net')) || adminIds[0].trim();
 
         if (!ctx.hasMedia) {
-            return await ctx.sock.sendMessage(privateJid, { text: "⚠️ Reply atau React media yang ingin di-download." });
+            return await ctx.send("⚠️ Reply atau React media yang ingin di-download.", { to: privateJid });
         }
-        
-        await ctx.sock.sendMessage(privateJid, { text: "📥 Menarik media kualitas tertinggi secara diam-diam..." });
         
         const mediaData = await ctx.downloadMedia();
         if (!mediaData || !mediaData.buffer) {
-            return await ctx.sock.sendMessage(privateJid, { text: "❌ Gagal mengunduh media." });
+            return await ctx.send("❌ Gagal mengunduh media.", { to: privateJid });
         }
 
         const ext = mediaData.type === 'image' ? 'jpg' 
@@ -36,12 +34,12 @@ const mediaPlugin = {
 
         const fileName = `FILE_ORIGINAL_${Date.now()}.${ext}`;
 
-        await ctx.sock.sendMessage(privateJid, {
-            document: mediaData.buffer, 
-            mimetype: mediaData.mime,
-            fileName: fileName,
-            caption: "✅ Kualitas 100% aman tanpa kompresi WA."
-        });
+        await ctx.send({
+          media: mediaData.buffer,
+          type: "document",
+          mimetype: mediaData.mime,
+          to: privateJid,
+        })
     },
 
 
@@ -69,17 +67,23 @@ const mediaPlugin = {
             
             let messagePayload;
             
-            // 🔥 DRY (Don't Repeat Yourself): Simpan caption di satu variabel agar tidak diulang-ulang
-            const captionText = `🗑️ Kualitas hancur (Level ${level})`;
 
             // 🎯 SWITCH-CASE: Lebih cepat diproses mesin (O(1) Jump Table) & Sangat rapi
             switch (mediaData.type) {
                 case 'video':
-                    messagePayload = { video: resultBuffer, caption: captionText };
+                    messagePayload = {
+                      media: resultBuffer,
+                      type: "video",
+                      reply: true,
+                    }
                     break;
                     
                 case 'audio':
-                    messagePayload = { audio: resultBuffer, mimetype: 'audio/mpeg' };
+                    messagePayload = {
+                      media: resultBuffer,
+                      type: "audio",
+                      reply: true,
+                    }
                     break;
                     
                 case 'sticker':
@@ -89,16 +93,20 @@ const mediaPlugin = {
                         type: StickerTypes.FULL,
                         quality: Math.max(10, 100 - level)
                     });
-                    messagePayload = { sticker: await sticker.toBuffer() };
+                    messagePayload = {
+                      media: await sticker.toBuffer(),
+                      type: "sticker",
+                      reply: true,
+                    }
                     break;
                     
                 case 'image':
                 default: // Default fallback selalu ke gambar
-                    messagePayload = { image: resultBuffer, caption: captionText };
+                    messagePayload = { media: resultBuffer, type: "image", reply: true };
                     break;
             }
 
-            await ctx.sock.sendMessage(ctx.chat, messagePayload, { quoted: ctx.raw });
+            await ctx.send(messagePayload);
         } catch (err) {
             console.error("[HANDLER ERROR]", err);
             await ctx.reply("❌ Gagal merusak media. Terjadi kesalahan pada mesin internal.");

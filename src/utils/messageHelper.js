@@ -1,13 +1,92 @@
 // src/utils/messageHelper.js
 
+const DEFAULT_EXT_BY_MIME = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "video/mp4": "mp4",
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "application/pdf": "pdf",
+}
+
+function resolveFileName(fileName, mimetype) {
+  if (fileName) return fileName
+  const ext = DEFAULT_EXT_BY_MIME[mimetype] || "bin"
+  return `file_${Date.now()}.${ext}`
+}
+
+function buildPayload({
+  text = "",
+  caption = "",
+  media = null,
+  type = null,
+  mimetype = null,
+  fileName = null,
+  mentions = null,
+}) {
+  const bodyText =
+    typeof text === "string" && text.length > 0 ? text : caption || ""
+  const extra =
+    Array.isArray(mentions) && mentions.length > 0 ? { mentions } : {}
+
+  if (!media) {
+    if (typeof text === "object" && text !== null) {
+      return { ...text, ...extra }
+    }
+    return { text: bodyText, ...extra }
+  }
+
+  const resolvedMime = mimetype || "application/octet-stream"
+  const normalizedType = (type || "").toLowerCase()
+
+  switch (normalizedType) {
+    case "document":
+      return {
+        document: media,
+        mimetype: resolvedMime,
+        fileName: resolveFileName(fileName, resolvedMime),
+        ...(bodyText ? { caption: bodyText } : {}),
+        ...extra,
+      }
+
+    case "sticker":
+      return {
+        sticker: media,
+        ...extra,
+      }
+
+    case "video":
+      return {
+        video: media,
+        ...(bodyText ? { caption: bodyText } : {}),
+        ...extra,
+      }
+
+    case "audio":
+      return {
+        audio: media,
+        mimetype:
+          resolvedMime === "application/octet-stream"
+            ? "audio/mpeg"
+            : resolvedMime,
+        ...extra,
+      }
+
+    case "image":
+    default:
+      return {
+        image: media,
+        ...(bodyText ? { caption: bodyText } : {}),
+        ...extra,
+      }
+  }
+}
+
 /**
  * Mengirim pesan secara aman dengan mekanisme percobaan ulang (retry) jika koneksi terputus.
- * @param {Object} sock - Instance socket WhatsApp
- * @param {String} jid - Target JID (Bisa JID Personal atau Group JID @g.us)
- * @param {Object} content - Konten pesan (misal: { text: "Halo" } atau { sticker: ... })
- * @param {Object} [quotedMessage] - (Opsional) Objek pesan asli jika ingin melakukan reply / quote
- * @param {Number} [maxAttempts=12] - Maksimal percobaan (default: 12)
- * @param {Number} [intervalMs=5000] - Jeda antar percobaan dalam milidetik (default: 5000)
  */
 async function sendSafeMessage(
   sock,
@@ -20,7 +99,6 @@ async function sendSafeMessage(
   let attempt = 0
   const options = {}
 
-  // Jika ada objek pesan yang ingin dikutip (reply), masukkan ke options
   if (quotedMessage) {
     options.quoted = quotedMessage
   }
@@ -52,26 +130,59 @@ async function sendSafeMessage(
 }
 
 /**
- * Mengirim pesan umum secara aman ke chat personal maupun grup.
+ * Wrapper pengiriman cerdas dengan preprocessing otomatis berdasarkan opsi.
  */
+async function sendSmartMessage(sock, jid, opts = {}, defaultQuoted = null) {
+  const {
+    text = "",
+    caption = "",
+    media = null,
+    type = null,
+    reply = false,
+    to = null,
+    fileName = null,
+    mimetype = null,
+    mentions = null,
+    maxAttempts = 12,
+    intervalMs = 5000,
+  } = opts
+
+  const targetJid = to || jid
+  const payload = buildPayload({
+    text,
+    caption,
+    media,
+    type,
+    mimetype,
+    fileName,
+    mentions,
+  })
+
+  let quotedMessage = null
+  if (typeof reply === "object" && reply !== null) {
+    quotedMessage = reply
+  } else if (reply === true) {
+    quotedMessage = defaultQuoted
+  }
+
+  return await sendSafeMessage(
+    sock,
+    targetJid,
+    payload,
+    quotedMessage,
+    maxAttempts,
+    intervalMs,
+  )
+}
+
 async function sendMessage(sock, jid, content, quotedMessage = null) {
   return await sendSafeMessage(sock, jid, content, quotedMessage)
 }
 
-/**
- * Khusus untuk mengirim pesan ke dalam Grup WhatsApp dengan mekanisme retry.
- */
 async function sendGroupMessage(sock, groupJid, content, quotedMessage = null) {
   return await sendSafeMessage(sock, groupJid, content, quotedMessage)
 }
 
-/**
- * Khusus untuk membalas (reply) pesan tertentu secara aman dengan mengutip pesan target.
- * @param {Object} sock - Instance socket WhatsApp
- * @param {String} jid - Target JID
- * @param {Object} content - Konten pesan
- * @param {Object} quotedMessage - Objek pesan asli yang akan di-reply
- */
 async function replyMessage(sock, jid, content, quotedMessage) {
   if (!quotedMessage) {
     console.warn(
@@ -81,24 +192,18 @@ async function replyMessage(sock, jid, content, quotedMessage) {
   return await sendSafeMessage(sock, jid, content, quotedMessage)
 }
 
-/**
- * Khusus untuk mengirim stiker secara aman (mendukung buffer stiker).
- * @param {Object} sock - Instance socket WhatsApp
- * @param {String} jid - Target JID
- * @param {Buffer} stickerBuffer - Buffer WebP stiker
- * @param {Object} [quotedMessage] - (Opsional) Pesan yang ingin di-reply
- */
-async function sendSticker(sock, jid, stickerBuffer, quotedMessage = null) {
+async function sendSticker(sock, jid, stickerContent, quotedMessage = null) {
   return await sendSafeMessage(
     sock,
     jid,
-    { sticker: stickerBuffer },
+    { sticker: stickerContent },
     quotedMessage,
   )
 }
 
 module.exports = {
   sendSafeMessage,
+  sendSmartMessage,
   sendMessage,
   sendGroupMessage,
   replyMessage,

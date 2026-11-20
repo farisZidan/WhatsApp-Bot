@@ -2,7 +2,6 @@
 const api = require("./api")
 const db = require("../../core/database")
 const service = require("./service")
-const messageHelper = require("../../utils/messageHelper")
 
 async function handleListCourses(ctx) {
   try {
@@ -16,9 +15,7 @@ async function handleListCourses(ctx) {
     const remoteCourses = await api.getCourses(token, siteInfo.userid)
 
     if (!Array.isArray(remoteCourses) || remoteCourses.length === 0) {
-      return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: `📚 *${siteInfo.fullname}*, kamu belum terdaftar di mata kuliah apapun.`,
-      })
+      return await ctx.send("📚 *${siteInfo.fullname}*, kamu belum terdaftar di mata kuliah apapun.", {reply: true})
     }
 
     // Auto-save/update daftar matkul ke DB lokal
@@ -38,19 +35,21 @@ async function handleListCourses(ctx) {
     replyMsg += `> Aktifkan/Nonaktifkan: \`.elearning toggle 32930 32931 32932\`\n`
     replyMsg += `> Login Token: \`.elearning token <token_moodle>\``
 
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: replyMsg.trim(),
-    })
+    await ctx.send(replyMsg.trim(), { reply: true })
+
   } catch (error) {
     if (error.message === "TOKEN_INVALID" || error.message === "HTTP_403") {
-      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Sesi/Token Moodle kedaluwarsa atau tidak valid. Perbarui token via `*.elearning token <token>*`.",
-      })
+      await ctx.send(
+        "❌ Sesi/Token Moodle kedaluwarsa atau tidak valid. Perbarui token via `*.elearning token <token>*`.",
+        { reply: true },
+      )
+
     } else {
       console.error("[LIST COURSES ERROR]:", error)
-      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Terjadi kesalahan saat menghubungi server E-Learning.",
-      })
+      await ctx.send(
+        "❌ Terjadi kesalahan saat menghubungi server E-Learning.",
+        { reply: true },
+      )
     }
   }
 }
@@ -59,9 +58,10 @@ async function handleListCourses(ctx) {
 async function handleToggleCourses(ctx) {
   const courseIds = ctx.args.slice(1) // Ambil semua argumen setelah 'toggle'
   if (courseIds.length === 0) {
-    return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "⚠️ Format salah! Sertakan minimal satu ID Matkul.\nContoh: `.elearning toggle 32930 32931 32932`",
-    })
+    return await ctx.send(
+      "⚠️ Format salah! Sertakan minimal satu ID Matkul.\nContoh: `.elearning toggle 32930 32931 32932`",
+      { reply: true },
+    )
   }
 
   let successCount = 0
@@ -82,29 +82,28 @@ async function handleToggleCourses(ctx) {
     replyText += `\n⚠️ ${notFoundCount} ID matkul tidak ditemukan di database.`
   }
 
-  await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-    text: replyText,
-  })
+  await ctx.send(replyText, {reply: true})
 }
 
 // 🎯 FUNGSI LOGIN INSTAN VIA TOKEN
 async function handleLoginWithToken(ctx) {
   const token = ctx.args[1]
   if (!token) {
-    return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "⚠️ Format salah! Sertakan token Moodle kamu.\nContoh: '.elearning token 3ca625efae...'",
-    })
+    return await ctx.send(
+      "⚠️ Format salah! Sertakan token Moodle kamu.\nContoh: '.elearning token 3ca625efae...'",
+      { reply: true },
+    )
   }
 
-  await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-    text: "⏳ Memvalidasi token ke server E-Learning...",
+  await ctx.send("⏳ Memvalidasi token ke server E-Learning...", {
+    reply: true,
   })
 
   try {
     const siteInfo = await api.getSiteInfo(token)
     if (!siteInfo || !siteInfo.userid) {
-      return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Token tidak valid atau kedaluwarsa.",
+      return await ctx.send("❌ Token tidak valid atau kedaluwarsa.", {
+        reply: true,
       })
     }
 
@@ -117,15 +116,17 @@ async function handleLoginWithToken(ctx) {
       "TOKEN_WEB",
       Date.now() + 86400 * 30 * 1000,
     )
+    await ctx.send(
+      "`✅ *Login Token Berhasil!*\nHalo *${siteInfo.fullname}*, token E-Learning berhasil disimpan. Sekarang kamu bisa mengetik \`.elearning list\` atau \`.tugas\`.`",
+      { reply: true },
+    )
 
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: `✅ *Login Token Berhasil!*\nHalo *${siteInfo.fullname}*, token E-Learning berhasil disimpan. Sekarang kamu bisa mengetik \`.elearning list\` atau \`.tugas\`.`,
-    })
   } catch (error) {
     console.error("[TOKEN LOGIN ERROR]:", error)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "❌ Gagal memvalidasi token. Pastikan token Moodle yang kamu masukkan benar.",
-    })
+    await ctx.send(
+      "❌ Gagal memvalidasi token. Pastikan token Moodle yang kamu masukkan benar.",
+      { reply: true },
+    )
   }
 }
 
@@ -133,9 +134,10 @@ async function handleCheckTasks(ctx) {
   try {
     const token = ctx.userAuth?.el_moodle_token
     if (!token)
-      return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "❌ Silakan daftarkan token terlebih dahulu via '*.elearning token <token>*'.",
-      })
+      return await ctx.send(
+        "❌ Silakan daftarkan token terlebih dahulu via '*.elearning token <token>*'.",
+        { reply: true },
+      )
 
     // Sinkronisasi tugas & auto-cleanup tugas yang sudah dicentang di web Moodle
     await service.syncUserTasks(ctx.sender, token)
@@ -144,14 +146,11 @@ async function handleCheckTasks(ctx) {
     const pendingTasks = await db.getPendingAssignments(ctx.sender)
     const responseText = service.formatTaskList(pendingTasks)
 
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: responseText,
-    })
+    await ctx.send(responseText, {reply: true})
+
   } catch (error) {
     console.error("[CHECK TASK ERROR]:", error)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "❌ Gagal memperbarui data tugas.",
-    })
+    await ctx.send("❌ Gagal memperbarui data tugas.", {reply: true})
   }
 }
 
@@ -159,31 +158,32 @@ async function handleCheckTasks(ctx) {
 async function handleCompleteTasks(ctx) {
   const taskIds = ctx.args.slice(1) // Ambil semua argumen setelah 'selesai'
   if (taskIds.length === 0) {
-    return await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "⚠️ Format salah! Sertakan ID Tugas.\nContoh: '.tugas selesai 5 6 7'",
-    })
+    return ctx.send(
+      "⚠️ Format salah! Sertakan ID Tugas.\nContoh: '.tugas selesai 5 6 7'",
+      { reply: true },
+    )
   }
 
   for (const taskId of taskIds) {
     await db.markAssignmentCompleted(ctx.sender, taskId)
   }
 
-  await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-    text: `✅ *${taskIds.length}* tugas berhasil ditandai selesai dan dihapus dari daftar.`,
-  })
+  await ctx.send(
+    "`✅ *${taskIds.length}* tugas berhasil ditandai selesai dan dihapus dari daftar.`",
+    { reply: true },
+  )
 }
 
 async function handleClearTasks(ctx) {
   try {
     await db.clearUserAssignments(ctx.sender)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "🗑️ *Berhasil!*\nSemua data tugas lokal untuk akunmu telah dibersihkan dari database. Ketik `.tugas` untuk menyinkron ulang tugas-tugas yang masih aktif.",
-    })
+    await ctx.send(
+      "🗑️ *Berhasil!*\nSemua data tugas lokal untuk akunmu telah dibersihkan dari database. Ketik `.tugas` untuk menyinkron ulang tugas-tugas yang masih aktif.",
+      { reply: true },
+    )
   } catch (error) {
     console.error("[CLEAR TASK ERROR]:", error)
-    await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-      text: "❌ Gagal menghapus data tugas."
-    })
+    await ctx.send("❌ Gagal menghapus data tugas.", { reply: true })
   }
 }
 
@@ -227,8 +227,8 @@ async function execute(ctx) {
       break
 
     default:
-      await messageHelper.sendMessage(ctx.sock, ctx.chat, {
-        text: "📚 *MENU E-LEARNING & TUGAS*\n\n" +
+      ;(await ctx.send(
+        "📚 *MENU E-LEARNING & TUGAS*\n\n" +
           "Gunakan perintah berikut:\n" +
           "> *.elearning token <token>* - Login instan via token\n" +
           "> *.elearning list* - Atur daftar mata kuliah aktif\n" +
@@ -236,7 +236,8 @@ async function execute(ctx) {
           "> *.tugas cek* - Memeriksa semua tugas tertunda\n" +
           "> *.tugas selesai <ID1> <ID2> ...* - Tandai banyak tugas selesai\n" +
           "> *.tugas delete * - Hapus semua tugas di database",
-  })
+      ),
+        { reply: true })
   }
 }
 

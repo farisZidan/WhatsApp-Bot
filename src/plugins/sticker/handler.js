@@ -32,7 +32,7 @@ module.exports = {
                 finalStickerBuffer = await sticker.toBuffer();
             }
 
-            await ctx.sock.sendMessage(ctx.chat, { sticker: finalStickerBuffer }); //, { quoted: ctx.raw });
+            await ctx.send(ctx.chat, { media: finalStickerBuffer, type: "sticker" }); //, { quoted: ctx.raw });
             console.log(`[STIKER SUCCESS] Stiker terkirim ke ${ctx.chat}`);
 
         } catch (error) {

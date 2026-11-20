@@ -33,10 +33,10 @@ module.exports = {
             const token = result.result.token;
             // Simpan token ke database lokal (Pastikan method DB sudah disesuaikan)
             await db.saveSimaAuth(jid, credentials.username, credentials.password, token);
-            await ctx.reply(`✅ *Login SIMA Berhasil!*\nHalo *${result.result.nama}*\n\n⚠️ _Segera hapus pesan passwordmu di atas._`);
+            await ctx.send(`✅ *Login SIMA Berhasil!*\nHalo *${result.result.nama}*\n\n⚠️ _Segera hapus pesan passwordmu di atas._`);
             return true;
         }
-        await ctx.reply(`❌ *Gagal Login SIMA:*\nUsername/Password salah atau server SIMA sedang gangguan.`);
+        await ctx.send(`❌ *Gagal Login SIMA:*\nUsername/Password salah atau server SIMA sedang gangguan.`);
         return false;
     }
 };

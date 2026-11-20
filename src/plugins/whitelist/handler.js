@@ -48,7 +48,7 @@ async function getWhitelistMenuText() {
   }
 
   text += "💡 *Cara Penggunaan Langsung:*\n"
-  text += "• Ketik `add <nomor>` (Contoh: `add 628123456789`)\n"
+  text += "• Ketik `add <nomor> <alias>` (Contoh: `add 628123456789 Budi`)\n"
   text += "• Ketik `remove <index>` (Contoh: `remove 1`)\n"
   text += "• Ketik `exit` atau `batal` untuk keluar dari mode ini."
 

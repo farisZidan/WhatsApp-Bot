@@ -78,9 +78,9 @@ async function handleUnsetSticker(ctx) {
 function getPingResponse() {
   const stickerBuffer = getStoredStickerBuffer()
   if (stickerBuffer) {
-    return { type: "sticker", content: stickerBuffer }
+    return {buffer: stickerBuffer, type: "sticker"}
   }
-  return { type: "text", content: { text: "pong! 🏓" } }
+  return "pong! 🏓"
 }
 
 module.exports = {

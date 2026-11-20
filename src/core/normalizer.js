@@ -2,6 +2,7 @@
 const { handleAlbumMessage } = require('./media/albumAggregator'); 
 const downloader = require('./media/downloader');
 const mediaStore = require('./media/mediaStore'); 
+const messageHelper = require('../utils/messageHelper');
 
 // 🛡️ FUNGSI UNIVERSAL: Pembersih JID (Menghapus Device ID & Menyamakan Domain)
 const cleanJid = (jid) => {
@@ -156,14 +157,37 @@ async function buildContext(sock, m) {
         return await downloader.downloadMedia(reactedMessagePayload)
       }
       if (hasQuotedMedia) {
+        if (stanzaId) {
+          const fullQuotedPayload = await mediaStore.getMediaPayload(stanzaId)
+          if (fullQuotedPayload) {
+            return await downloader.downloadMedia(fullQuotedPayload)
+          }
+        }
         return await downloader.downloadMedia(quotedMessage)
       }
       return await downloader.downloadMedia(realMessage)
     },
 
-    // Balasan selalu dikirimkan ke ID Ruangan (chat)
+    // Balasan cepat (tetap dipertahankan agar kompatibel dengan pemanggilan lama)
     reply: async (teks) => {
-      return await sock.sendMessage(chat, { text: teks }, { quoted: m })
+      return await messageHelper.replyMessage(sock, chat, { text: teks }, m)
+    },
+
+    // Pengiriman terpadu dengan preprocessing otomatis & retry
+    send: async (input, extraOpts = {}) => {
+      if (
+        typeof input === "object" &&
+        input !== null &&
+        !Buffer.isBuffer(input)
+      ) {
+        return await messageHelper.sendSmartMessage(sock, chat, input, m)
+      }
+      return await messageHelper.sendSmartMessage(
+        sock,
+        chat,
+        { text: input, ...extraOpts },
+        m,
+      )
     },
   }
 
