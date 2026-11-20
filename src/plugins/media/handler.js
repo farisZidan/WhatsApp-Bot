@@ -13,17 +13,16 @@ const mediaPlugin = {
     // 1. DOWNLOADER (Stealth Forwarder ke DM)
     // ==========================================
     saveMedia: async (ctx) => {
-        // Ambil ID Admin dari .env (Otomatis kebal dari error Reaction!)
-        const adminIds = (process.env.ADMIN_IDS || '').split(',');
-        const privateJid = adminIds.find(id => id.includes('@s.whatsapp.net')) || adminIds[0].trim();
+        // Ambil ID Admin dari .env
+        const adminId = (process.env.ADMIN || '');
 
         if (!ctx.hasMedia) {
-            return await ctx.send("⚠️ Reply atau React media yang ingin di-download.", { to: privateJid });
+            return await ctx.send("⚠️ Reply atau React media yang ingin di-download.", { to: adminId });
         }
         
         const mediaData = await ctx.downloadMedia();
         if (!mediaData || !mediaData.buffer) {
-            return await ctx.send("❌ Gagal mengunduh media.", { to: privateJid });
+            return await ctx.send("❌ Gagal mengunduh media.", { to: adminId });
         }
 
         const ext = mediaData.type === 'image' ? 'jpg' 
@@ -38,7 +37,7 @@ const mediaPlugin = {
           media: mediaData.buffer,
           type: "document",
           mimetype: mediaData.mime,
-          to: privateJid,
+          to: adminId,
         })
     },
 

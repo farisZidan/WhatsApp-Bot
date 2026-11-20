@@ -12,7 +12,7 @@ const activeSessions = new Map()
  */
 function isAdmin(ctx) {
   if (!ctx || !ctx.sender) return false
-  const rawAdminEnv = process.env.ADMIN || process.env.ADMIN || ""
+  const rawAdminEnv = process.env.ADMIN || ""
   const adminList = rawAdminEnv
     .split(",")
     .map((id) => id.trim())

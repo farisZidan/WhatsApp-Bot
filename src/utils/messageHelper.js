@@ -12,6 +12,17 @@ const DEFAULT_EXT_BY_MIME = {
   "application/pdf": "pdf",
 }
 
+function normalizeJid(jid) {
+  if (!jid || typeof jid !== "string") return jid
+  const trimmed = jid.trim()
+  if (!trimmed) return trimmed
+  // Jika sudah punya domain (@s.whatsapp.net, @lid, @g.us, dll), biarkan
+  if (trimmed.includes("@")) return trimmed
+  // Jika hanya digit / nomor telepon, jadikan JID WhatsApp standar
+  const digitsOnly = trimmed.replace(/\D/g, "")
+  return digitsOnly ? `${digitsOnly}@s.whatsapp.net` : trimmed
+}
+
 function resolveFileName(fileName, mimetype) {
   if (fileName) return fileName
   const ext = DEFAULT_EXT_BY_MIME[mimetype] || "bin"
@@ -115,7 +126,7 @@ async function sendSafeMessage(
       return result
     } catch (error) {
       console.warn(
-        `[WA Safe Send] Socket belum siap/terputus untuk ${jid} (Percobaan ${attempt}/${maxAttempts}). Menunggu ${intervalMs / 1000} detik...`,
+        `[WA Safe Send] Socket belum siap/terputus untuk ${jid} (Percobaan ${attempt}/${maxAttempts}) [${error?.message || error}]. Menunggu ${intervalMs / 1000} detik...`,
       )
       await new Promise((resolve) => setTimeout(resolve, intervalMs))
     }
@@ -147,7 +158,7 @@ async function sendSmartMessage(sock, jid, opts = {}, defaultQuoted = null) {
     intervalMs = 5000,
   } = opts
 
-  const targetJid = to || jid
+  const targetJid = normalizeJid(to || jid)
   const payload = buildPayload({
     text,
     caption,
