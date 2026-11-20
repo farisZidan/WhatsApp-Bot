@@ -93,10 +93,24 @@ async function handleHijack(ctx) {
     return await ctx.reply("✅ Keluar dari mode interaktif Whitelist-Admin.")
   }
 
-  const parts = text.split(/ +/)
+  const parts = text.trim().split(/ +/)
   const action = parts[0]?.toLowerCase()
-  const phoneArg = parts[1] // Nomor telepon berada di argumen ke-1
-  const displayName = parts.slice(2).join(" ") // Sisa teks setelah nomor dijadikan display name
+
+  let phoneRaw = ""
+  let nameStartIndex = 1
+
+  for (let i = 1; i < parts.length; i++) {
+    // Cek apakah token ini masih bagian dari nomor telepon (misal: "+62", "857-2753-5322", "0812")
+    if (/^[\d\-+]+$/.test(parts[i])) {
+      phoneRaw += parts[i]
+      nameStartIndex = i + 1
+    } else {
+      break
+    }
+  }
+
+  const phoneArg = phoneRaw.replace(/[\s\-+]+/g, "").trim()
+  const displayName = parts.slice(nameStartIndex).join(" ").trim()
 
   if (action === "add") {
     const number = validateNumber(phoneArg)

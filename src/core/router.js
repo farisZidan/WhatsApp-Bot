@@ -1,4 +1,5 @@
 // src/core/router.js
+const { sessionManager } = require("./session")
 const authPlugin = require("./authUniversal")
 const db = require("./database")
 const stickerPlugin = require("../plugins/sticker/handler")
@@ -52,19 +53,54 @@ const reactionRoutes = {
   "🏓": { handler: pingHandler.handlePing, auth: false, scope: "all" },
 }
 
+const hijackRoutes = [
+  {
+    name: "auth-wizard",
+    privateOnly: true,
+    match: (ctx) => !ctx.isGroup && authPlugin.isHijacked(ctx.sender),
+    handler: (ctx, helpers) => authPlugin.handleHijack(ctx, helpers),
+  },
+  {
+    name: "whitelist-wizard",
+    privateOnly: true,
+    match: (ctx) => !ctx.isGroup && whitelistPlugin.isHijacked(ctx.sender),
+    handler: (ctx, helpers) => whitelistPlugin.handleHijack(ctx, helpers),
+  },
+]
+
+function resolveHijackRoute(ctx) {
+  for (const entry of hijackRoutes) {
+    if (entry.privateOnly !== false && ctx.isGroup) continue
+    if (typeof entry.match === "function" && entry.match(ctx)) {
+      return entry
+    }
+  }
+  return null
+}
+
 async function handleMessage(ctx) {
   if (!ctx.text || typeof ctx.text !== "string") {
     ctx.text = "" // Fallback aman
   }
 
-  // STATE CHECKER: Auth / Login Wizard
-  if (authPlugin.isHijacked(ctx.sender)) {
-    return await authPlugin.handleHijack(ctx)
+  const sessionHelpers = {
+    endSession: () => sessionManager.end(ctx),
   }
 
-  // 🎯 STATE CHECKER: Whitelist Interactive Wizard
-  if (whitelistPlugin.isHijacked(ctx.sender)) {
-    return await whitelistPlugin.handleHijack(ctx)
+  // 1. Jika sesi hijack sudah berjalan di sessionManager (TTL 5 menit), langsung jalankan
+  const activeSession = sessionManager.get(ctx)
+  if (activeSession) {
+    return await activeSession.handler(ctx, sessionHelpers)
+  }
+
+  // 2. Cek apakah pesan memicu/masuk ke salah satu hijackRoute terdaftar
+  const hijackRoute = resolveHijackRoute(ctx)
+  if (hijackRoute) {
+    sessionManager.start(ctx, hijackRoute.handler, {
+      privateOnly: hijackRoute.privateOnly !== false,
+      meta: { routeName: hijackRoute.name },
+    })
+    return await hijackRoute.handler(ctx, sessionHelpers)
   }
 
   let route = null
