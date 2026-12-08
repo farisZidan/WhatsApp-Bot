@@ -2,6 +2,7 @@ require("dotenv").config({ path: "./data/.env" }) // Load variabel lingkungan da
 const {
   makeWASocket,
   useMultiFileAuthState,
+  fetchLatestWaWebVersion
 } = require("@whiskeysockets/baileys")
 const qrcode = require("qrcode-terminal")
 const pino = require("pino")
@@ -34,10 +35,12 @@ const sockProxy = {
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState("./auth_info")
-
+  const { version, isLatest } = await fetchLatestWaWebVersion();
+  
   const sock = makeWASocket({
     auth: state,
-    logger: pino({ level: "trace" }),
+    version,
+    // logger: pino({ level: "trace" }),
   })
 
   // Perbarui referensi socket aktif setiap kali koneksi baru dibuat
