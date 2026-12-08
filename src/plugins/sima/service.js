@@ -12,76 +12,227 @@ function extractKodeKhusus(username) {
   return username.substring(0, 5)
 }
 
-function formatScheduleList(schedules) {
-  if (!schedules || schedules.length === 0) {
-    return `🏛️ *JADWAL & PRESENSI HARI INI*\n\n✅ Tidak ada jadwal kuliah hari ini. Selamat beristirahat!`
+const DEFAULT_STYLE = {
+  leftPad: 3, // spasi di kiri ikon
+  gap: 2, // spasi antara ikon dan teks
+  overflowIndent: 11, // spasi kiri baris lanjutan (null = otomatis: leftPad + 6 + gap)
+  maxChars: 32, // batas karakter default per baris
+  detailMaxChars: 30, // batas karakter ket_jadwal (⚒️)
+  lecturerMaxChars: 28, // batas karakter dosen (🗣️ / 🤸)
+  noteMaxChars: 32, // batas karakter keterangan (⚠️)
+}
+
+/**
+ * Menghasilkan string spasi sebanyak `count` (aman jika nilai negatif/bukan angka).
+ */
+function spaces(count = 0) {
+  const n = Number(count)
+  if (!Number.isFinite(n) || n <= 0) return ""
+  return "\u00A0".repeat(Math.floor(n))
+}
+
+/**
+ * Membungkus teks menjadi array baris (`string[]`) berdasarkan `maxChars`.
+ * Tidak menambahkan spasi indentasi agar pemanggil bisa mengatur sendiri per baris.
+ */
+function wrapText(text, maxChars = 32) {
+  if (!text) return []
+
+  const limit = Math.max(1, Math.floor(Number(maxChars) || 32))
+  const paragraphs = String(text).split(/\x0d?\n/)
+  const lines = []
+
+  // ponytail: hanya pecah kata di spasi, '/' dan chunk panjang; cukup untuk layar HP tanpa hyphenation penuh
+  const tokenize = (word) => {
+    if (word.length <= limit) return [word]
+    const parts = word.includes("/")
+      ? word.split(/(?<=\/)/).filter(Boolean)
+      : [word]
+    const out = []
+    for (const part of parts) {
+      for (let i = 0; i < part.length; i += limit) {
+        out.push(part.slice(i, i + limit))
+      }
+    }
+    return out
   }
 
-  let msg = `🏛️ *JADWAL & PRESENSI HARI INI*\n\n`
+  for (const para of paragraphs) {
+    const cleanPara = para.trim()
+    if (!cleanPara) continue
 
-  schedules.forEach((item, idx) => {
-    const matkul = item.nm_makul || item.matkul || "-"
-    const kelas = item.kelas || "-"
+    const rawWords = cleanPara.split(/\s+/)
+    let current = ""
 
-    // Format Jam
-    const rawJam = item.jam || item.jam_mulai || ""
-    const jamStr = rawJam ? rawJam.substring(0, 5) : "-"
-
-    // Header Mata Kuliah + Status Presensi
-    msg += `*${idx + 1}. ${matkul}* (${kelas})\n`
-
-    let statusBadge = "⏳ Belum Presensi"
-    const stPresensi = item.st_presensi
-    if (stPresensi === "On Time") {
-      statusBadge = "✅ On Time"
-    } else if (stPresensi) {
-      statusBadge = stPresensi
-    }
-    msg += `   📌  Status: ${statusBadge}\n`
-
-    // Detail Jam & Ruang Praktikum
-    msg += `   ⏰  ${jamStr} WIB - 🏛️  ${item.ruang || "-"}\n`
-    msg += `   ⚒️  ${item.ket_jadwal}\n`
-
-    // Penanganan Dosen Ganda dengan Emoji Sejajar
-    const dosen1 = item.nm_dosen1 || item.dosen || ""
-    const dosen2 = item.nm_dosen2 || ""
-
-    if (dosen1) {
-      msg += `   🗣️  ${dosen1}\n`
-    }
-    if (dosen2 && dosen2.trim() !== "") {
-      // Baris kedua dosen diberi emoji penyeimbang agar sejajar rapi
-      msg += `   🤸  ${dosen2}\n`
-    }
-    if (!dosen1 && !dosen2) {
-      msg += `   🏋️  -\n`
-    }
-
-    // Keterangan Kondisional Berdasarkan Panjang Karakter
-    if (item.keterangan && item.keterangan.trim() !== "") {
-      const ketText = item.keterangan.trim()
-      const CHAR_LIMIT = 23 // Batas karakter pemisah antara pengumuman singkat vs teks panjang
-
-      if (ketText.length <= CHAR_LIMIT && !ketText.includes("\n")) {
-        // Jika pendek (misal: "UAS", "Libur"), tampilkan dengan label pengantar
-        msg += `   📝 Keterangan: ${ketText}\n`
+    const pushToken = (token) => {
+      const next = current ? `${current} ${token}` : token
+      if (next.length <= limit) {
+        current = next
       } else {
-        // Jika panjang (misal: link Zoom & instruksi), tampilkan bersih tanpa label pengantar
-        const formattedKet = ketText
-          .split("\n")
-          .map((line) => `      │ ${line}`)
-          .join("\n")
-
-        msg += `${formattedKet}\n`
+        if (current) lines.push(current)
+        current = token
       }
     }
 
-    // Jarak antar mata kuliah
-    msg += `\n`
+    for (const word of rawWords) {
+      const next = current ? `${current} ${word}` : word
+      if (next.length <= limit) {
+        current = next
+      } else if (word.includes("/") || word.length > limit) {
+        const subTokens = word.includes("/")
+          ? word
+              .split(/(?<=\/)/)
+              .filter(Boolean)
+              .flatMap(tokenize)
+          : tokenize(word)
+        for (let i = 0; i < subTokens.length; i++) {
+          const tok = subTokens[i]
+          if (i === 0) {
+            pushToken(tok)
+          } else if (
+            current.endsWith("/") &&
+            current.length + tok.length <= limit
+          ) {
+            current += tok
+          } else {
+            if (current) lines.push(current)
+            current = tok
+          }
+        }
+      } else {
+        if (current) lines.push(current)
+        current = word
+      }
+    }
+
+    if (current) lines.push(current)
+  }
+
+  return lines
+}
+
+/**
+ * Memformat baris ber-ikon dengan jumlah spasi yang diatur lewat angka:
+ * - `leftPad`: jumlah spasi di kiri ikon pada baris pertama
+ * - `gap`: jumlah spasi antara ikon dan teks baris pertama
+ * - `overflowIndent`: jumlah spasi di kiri pada baris lanjutan (`null` = auto `leftPad + 6 + gap`)
+ */
+function formatIconLine(
+  icon,
+  text,
+  {
+    leftPad = DEFAULT_STYLE.leftPad,
+    gap = DEFAULT_STYLE.gap,
+    overflowIndent = DEFAULT_STYLE.overflowIndent,
+    maxChars = DEFAULT_STYLE.maxChars,
+  } = {},
+) {
+  const wrapped = wrapText(text, maxChars)
+  if (!wrapped.length) return ""
+
+  const resolvedIndent =
+    overflowIndent == null ? Number(leftPad) + 6 + Number(gap) : overflowIndent
+  const leftSpace = spaces(leftPad)
+  const iconGap = spaces(gap)
+  const nextLineSpace = spaces(resolvedIndent)
+
+  return wrapped
+    .map((line, idx) =>
+      idx === 0
+        ? `${leftSpace}${icon}${iconGap}${line}`
+        : `${nextLineSpace}${line}`,
+    )
+    .join("\n")
+}
+
+function formatScheduleList(schedules, styleOverrides = {}) {
+  if (!Array.isArray(schedules) || schedules.length === 0) {
+    return "🏛️ *JADWAL & PRESENSI HARI INI*\n\n✅ Tidak ada jadwal kuliah hari ini. Selamat beristirahat!"
+  }
+
+  const STYLE = { ...DEFAULT_STYLE, ...styleOverrides }
+
+  const blocks = schedules.map((item, idx) => {
+    const matkul = (item.nm_makul || item.matkul || "-").trim()
+    const kelas = (item.kelas || "").trim()
+
+    const rawJam = (item.jam || item.jam_mulai || "").trim()
+    const jamStr = rawJam ? rawJam.slice(0, 5) : "-"
+
+    let statusBadge = "⏳ Belum Presensi"
+    if (item.st_presensi === "On Time") {
+      statusBadge = "✅ On Time"
+    } else if (item.st_presensi && String(item.st_presensi).trim() !== "") {
+      statusBadge = String(item.st_presensi).trim()
+    }
+
+    const metaParts = [
+      `${jamStr} WIB`,
+      item.ruang && String(item.ruang).trim(),
+      kelas,
+    ].filter(Boolean)
+    const metaLine = metaParts.join(" - ")
+
+    const dosen1 = (item.nm_dosen1 || item.dosen || "").trim()
+    const dosen2 = (item.nm_dosen2 || "").trim()
+    const keterangan = item.keterangan ? String(item.keterangan).trim() : ""
+
+    const lines = [
+      `*${idx + 1}. ${matkul}*`,
+      formatIconLine("📌", `Status: ${statusBadge}`, STYLE),
+      formatIconLine("🏷️", metaLine, STYLE),
+    ]
+
+    if (item.ket_jadwal && String(item.ket_jadwal).trim() !== "") {
+      lines.push(
+        formatIconLine("⚒️", String(item.ket_jadwal).trim(), {
+          ...STYLE,
+          maxChars: STYLE.detailMaxChars,
+          overflowIndent: STYLE.detailOverflowIndent ?? STYLE.overflowIndent,
+        }),
+      )
+    }
+
+    if (dosen1) {
+      lines.push(
+        formatIconLine("🗣️", dosen1, {
+          ...STYLE,
+          maxChars: STYLE.lecturerMaxChars,
+          overflowIndent: STYLE.lecturerOverflowIndent ?? STYLE.overflowIndent,
+        }),
+      )
+    }
+
+    if (dosen2) {
+      lines.push(
+        formatIconLine("🤸", dosen2, {
+          ...STYLE,
+          maxChars: STYLE.lecturerMaxChars,
+          overflowIndent: STYLE.lecturerOverflowIndent ?? STYLE.overflowIndent,
+        }),
+      )
+    }
+
+    if (!dosen1 && !dosen2) {
+      lines.push(
+        `${spaces(STYLE.leftPad)}Siapa yang ngajar woilah${spaces(STYLE.gap)}-`,
+      )
+    }
+
+    if (keterangan) {
+      lines.push(
+        formatIconLine("⚠️", keterangan, {
+          ...STYLE,
+          maxChars: STYLE.noteMaxChars,
+          overflowIndent: STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
+        }),
+      )
+    }
+
+    return lines.filter(Boolean).join("\n")
   })
 
-  return msg.trim()
+  return `🏛️ *JADWAL & PRESENSI HARI INI*\n\n${blocks.join("\n\n")}`
 }
 
 // Format Pesan Presensi Otomatis Sukses
@@ -93,7 +244,7 @@ function formatAttendanceSuccess(kelas) {
     `🏛️ Ruang: ${kelas.ruang || "-"}\n`
 
   if (kelas.keterangan && kelas.keterangan.trim() !== "") {
-    msg += `📝 Keterangan: ${kelas.keterangan.trim()}\n`
+    msg += `⚠️ ${kelas.keterangan.trim()}\n`
   }
 
   return msg
@@ -108,10 +259,10 @@ function formatAttendanceFail(kelas) {
     `🏛️ Ruang: ${kelas.ruang || "-"}\n`
 
   if (kelas.keterangan && kelas.keterangan.trim() !== "") {
-    msg += `📝 Keterangan: ${kelas.keterangan.trim()}\n`
+    msg += `⚠️ ${kelas.keterangan.trim()}\n`
   }
 
-  msg += `⚠️ Status: Bot gagal melakukan check-in otomatis. Silakan lakukan absen manual via perintah *.absen*.`
+  msg += `❗ Status: Bot gagal melakukan check-in otomatis. Silakan lakukan absen manual via perintah *.absen*.`
   return msg
 }
 
@@ -188,6 +339,9 @@ async function getSchedule(username, token) {
 }
 
 module.exports = {
+  DEFAULT_STYLE,
+  wrapText,
+  formatIconLine,
   extractKodeKhusus,
   formatScheduleList,
   formatAttendanceSuccess,
