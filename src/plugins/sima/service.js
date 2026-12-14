@@ -220,13 +220,18 @@ function formatScheduleList(schedules, styleOverrides = {}) {
     }
 
     if (keterangan) {
-      lines.push(
-        formatIconLine("⚠️", keterangan, {
-          ...STYLE,
-          maxChars: STYLE.noteMaxChars,
-          overflowIndent: STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
-        }),
-      )
+      if (keterangan.length > 35 || keterangan.includes("\n")) {
+        lines.push(`\n ${keterangan}`)
+      } else {
+        lines.push(
+          formatIconLine("⚠️", keterangan, {
+            ...STYLE,
+            maxChars: STYLE.noteMaxChars,
+            overflowIndent:
+              STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
+          }),
+        )
+      }
     }
 
     return lines.filter(Boolean).join("\n")
