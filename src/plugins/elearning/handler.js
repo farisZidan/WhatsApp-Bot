@@ -163,13 +163,24 @@ async function handleCompleteTasks(ctx) {
       { reply: true },
     )
   }
-
+  const pendingTasks = await db.getPendingAssignments(ctx.sender)
+  const pendingTaskIds = new Set(pendingTasks.map((task) => String(task.id)))
+  let completedCount = 0
+  
   for (const taskId of taskIds) {
+    if (!pendingTaskIds.has(taskId)) continue
     await db.markAssignmentCompleted(ctx.sender, taskId)
+    completedCount++
   }
 
+  if (completedCount === 0) {
+    return ctx.send(
+      "⚠️ Tidak ada tugas yang berhasil ditandai selesai. Pastikan ID tugas yang kamu masukkan benar.",
+      { reply: true },
+    )
+  }
   await ctx.send(
-    "`✅ *${taskIds.length}* tugas berhasil ditandai selesai dan dihapus dari daftar.`",
+    `✅ *${completedCount}* tugas berhasil ditandai selesai dan dihapus dari daftar.`,
     { reply: true },
   )
 }

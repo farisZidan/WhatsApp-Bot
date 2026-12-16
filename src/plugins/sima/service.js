@@ -13,9 +13,9 @@ function extractKodeKhusus(username) {
 }
 
 const DEFAULT_STYLE = {
-  leftPad: 3, // spasi di kiri ikon
+  leftPad: 0, // spasi di kiri ikon
   gap: 2, // spasi antara ikon dan teks
-  overflowIndent: 11, // spasi kiri baris lanjutan (null = otomatis: leftPad + 6 + gap)
+  overflowIndent: 8, // spasi kiri baris lanjutan (null = otomatis: leftPad + 6 + gap)
   maxChars: 32, // batas karakter default per baris
   detailMaxChars: 30, // batas karakter ket_jadwal (⚒️)
   lecturerMaxChars: 28, // batas karakter dosen (🗣️ / 🤸)
@@ -227,8 +227,7 @@ function formatScheduleList(schedules, styleOverrides = {}) {
           formatIconLine("⚠️", keterangan, {
             ...STYLE,
             maxChars: STYLE.noteMaxChars,
-            overflowIndent:
-              STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
+            overflowIndent: STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
           }),
         )
       }
@@ -248,8 +247,17 @@ function formatAttendanceSuccess(kelas) {
     `⏰ Jam: ${kelas.jam || kelas.jam_mulai || "-"}\n` +
     `🏛️ Ruang: ${kelas.ruang || "-"}\n`
 
-  if (kelas.keterangan && kelas.keterangan.trim() !== "") {
-    msg += `⚠️ ${kelas.keterangan.trim()}\n`
+  const keterangan = kelas.keterangan ? String(kelas.keterangan).trim() : ""
+  if (keterangan && keterangan.trim() !== "") {
+    if (keterangan.length > 35 || keterangan.includes("\n")) {
+      msg += `\n ${keterangan}`
+    } else {
+      msg += formatIconLine("⚠️", keterangan, {
+        ...STYLE,
+        maxChars: STYLE.noteMaxChars,
+        overflowIndent: STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
+      })
+    }
   }
 
   return msg
@@ -263,8 +271,17 @@ function formatAttendanceFail(kelas) {
     `⏰ Jam: ${kelas.jam || kelas.jam_mulai || "-"}\n` +
     `🏛️ Ruang: ${kelas.ruang || "-"}\n`
 
-  if (kelas.keterangan && kelas.keterangan.trim() !== "") {
-    msg += `⚠️ ${kelas.keterangan.trim()}\n`
+  const keterangan = kelas.keterangan ? String(kelas.keterangan).trim() : ""
+  if (keterangan && keterangan.trim() !== "") {
+    if (keterangan.length > 35 || keterangan.includes("\n")) {
+      msg += `\n ${keterangan}`
+    } else {
+      msg += formatIconLine("⚠️", keterangan, {
+        ...STYLE,
+        maxChars: STYLE.noteMaxChars,
+        overflowIndent: STYLE.noteOverflowIndent ?? STYLE.overflowIndent,
+      })
+    }
   }
 
   msg += `❗ Status: Bot gagal melakukan check-in otomatis. Silakan lakukan absen manual via perintah *.absen*.`
