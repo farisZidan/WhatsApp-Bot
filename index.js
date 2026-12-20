@@ -111,21 +111,21 @@ async function startBot() {
       )
     })
 
-    // --- Proses pesan pertama
-    const m = messages[0]
-    if (!m?.message) return
+    for (const m of messages) {
+      if (!m?.message) continue
 
-    try {
-      const result = await normalizer.buildContext(sock, m)
-      if (!result) return
+      try {
+        const result = await normalizer.buildContext(sock, m)
+        if (!result) continue
 
-      if (Array.isArray(result)) {
-        for (const ctx of result) await router.handleMessage(ctx)
-      } else {
-        await router.handleMessage(result)
+        if (Array.isArray(result)) {
+          for (const ctx of result) await router.handleMessage(ctx)
+        } else {
+          await router.handleMessage(result)
+        }
+      } catch (error) {
+        console.error("Gagal memproses pesan:", error)
       }
-    } catch (error) {
-      console.error("Gagal memproses pesan:", error)
     }
   })
 }

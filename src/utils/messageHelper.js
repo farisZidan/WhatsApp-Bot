@@ -212,6 +212,31 @@ async function sendSticker(sock, jid, stickerContent, quotedMessage = null) {
   )
 }
 
+async function sendAudioSticker(
+  sock,
+  jid,
+  stickerBuf,
+  audioBuf,
+  quotedMessage = null,
+  maxAttempts = 12,
+  intervalMs = 5000,
+) {
+  try {
+    return await sendSafeMessage(
+      sock,
+      jid,
+      { sticker: stickerBuf, sound: audioBuf },
+      quotedMessage,
+      maxAttempts,
+      intervalMs,
+    )
+  } catch (err) {
+    console.error("[sendAudioSticker] ERROR ASLI:", err?.message || err)
+    console.error("[sendAudioSticker] Stack:", err?.stack)
+    throw err
+  }
+}
+
 module.exports = {
   sendSafeMessage,
   sendSmartMessage,
@@ -219,4 +244,5 @@ module.exports = {
   sendGroupMessage,
   replyMessage,
   sendSticker,
+  sendAudioSticker,
 }

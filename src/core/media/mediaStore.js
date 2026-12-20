@@ -14,7 +14,8 @@ redis.on('error', () => {
 });
 redis.connect().catch(() => console.log('[REDIS] Memulai bot tanpa Redis.'));
 
-const MAX_REDIS_CACHE = 50; 
+const MAX_REDIS_CACHE = 50;
+const MAX_DISK_CACHE = 500; 
 const BACKUP_FILE = path.join(__dirname, '../../../media_backup.json');
 
 let diskCache = new Map();
@@ -46,6 +47,11 @@ setInterval(() => {
 async function saveMedia(messageId, payload) {
     if (!messageId || !payload) return;
     diskCache.set(messageId, payload);
+    if (diskCache.size > MAX_DISK_CACHE) {
+      const firstKey = diskCache.keys().next().value
+      diskCache.delete(firstKey)
+    }
+
     needsSync = true;
 
     if (redis.isReady) {
@@ -64,7 +70,9 @@ async function getMediaPayload(messageId) {
     if (redis.isReady) {
         try {
             const cached = await redis.get(`media:${messageId}`);
-            if (cached) return JSON.parse(cached);
+            if (cached) {
+              try { return JSON.parse(cached) } catch (e) { /* fallback */ }
+            }
         } catch (e) {}
     }
     if (diskCache.has(messageId)) return diskCache.get(messageId);

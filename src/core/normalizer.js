@@ -1,8 +1,10 @@
 // src/core/normalizer.js
-const { handleAlbumMessage } = require('./media/albumAggregator'); 
 const downloader = require('./media/downloader');
 const mediaStore = require('./media/mediaStore'); 
 const messageHelper = require('../utils/messageHelper');
+const { extractAudioSticker } = require('../utils/audioStickerHelper');
+const { handleAlbumMessage } = require('./media/albumAggregator');
+
 
 // 🛡️ FUNGSI UNIVERSAL: Pembersih JID (Menghapus Device ID & Menyamakan Domain)
 const cleanJid = (jid) => {
@@ -38,10 +40,19 @@ async function buildContext(sock, m) {
   const msgType = getMsgType(m.message)
   if (!msgType) return null
 
+  const audioSticker = extractAudioSticker(m)
+  const isAudioSticker = !!audioSticker
+
   let realMessage = m.message
   let realMsgType = msgType
 
-  if (msgType === "viewOnceMessageV2") {
+  if (isAudioSticker) {
+    realMessage = {
+      stickerMessage: audioSticker.stickerMessage,
+      audioMessage: audioSticker.audioMessage,
+    }
+    realMsgType = "stickerMessage"
+  } else if (msgType === "viewOnceMessageV2") {
     realMessage = m.message.viewOnceMessageV2.message
     realMsgType = getMsgType(realMessage)
   }
@@ -74,7 +85,10 @@ async function buildContext(sock, m) {
       ].includes(getMsgType(quotedMessage))
     : false
 
-  if (hasMedia) {
+  if (isAudioSticker) {
+    // simpan dua payload sekaligus di bawah satu message id
+    await mediaStore.saveMedia(m.key.id, realMessage)
+  } else if (hasMedia) {
     await mediaStore.saveMedia(m.key.id, realMessage)
   }
 
@@ -141,6 +155,7 @@ async function buildContext(sock, m) {
     messageId: m.key.id,
     text: String(text).trim(),
     hasMedia: hasMedia || isAlbumChild || hasQuotedMedia || hasReactedMedia,
+    hasAudioSticker: isAudioSticker,
     quoted: quotedMessage,
     stanzaId: stanzaId || reactionTargetId,
     isReaction,
@@ -153,6 +168,12 @@ async function buildContext(sock, m) {
     albumChildren: [],
 
     downloadMedia: async () => {
+      if (isAudioSticker) {
+        const payload = await mediaStore.getMediaPayload(m.key.id)
+        return await downloader.downloadMedia({
+          stickerMessage: payload.stickerMessage,
+        })
+      }
       if (baseCtx.isReaction && reactedMessagePayload) {
         return await downloader.downloadMedia(reactedMessagePayload)
       }
@@ -166,6 +187,24 @@ async function buildContext(sock, m) {
         return await downloader.downloadMedia(quotedMessage)
       }
       return await downloader.downloadMedia(realMessage)
+    },
+
+    downloadAudioSticker: async () => {
+      if (!isAudioSticker) return null
+      const payload = await mediaStore.getMediaPayload(m.key.id)
+      if (!payload?.stickerMessage || !payload?.audioMessage) {
+        throw new Error("Payload audio sticker tidak ditemukan di cache")
+      }
+      const [sticker, audio] = await Promise.all([
+        downloader.downloadMedia({ stickerMessage: payload.stickerMessage }),
+        downloader.downloadMedia({ audioMessage: payload.audioMessage }),
+      ])
+      return {
+        sticker: sticker.buffer,
+        audio: audio.buffer,
+        stickerMime: sticker.mime,
+        audioMime: audio.mime,
+      }
     },
 
     // Balasan cepat (tetap dipertahankan agar kompatibel dengan pemanggilan lama)
