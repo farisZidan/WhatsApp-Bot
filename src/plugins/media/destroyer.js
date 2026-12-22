@@ -9,6 +9,9 @@ const { exec } = require("child_process")
 const { applyVisualTier, applyAudioTier } = require("./commandBuilder")
 const { runCommand } = require("./runner")
 
+const MAX_STICKER_SIZE = 1024 * 1024 // 1MB limit for stickers
+const MAX_AUDIO_SIZE = 1024 * 1024 // 1MB limit for audio
+
 const hasAudioStream = (filePath) => {
   return new Promise((resolve) => {
     ffmpeg.ffprobe(filePath, (err, data) => {
@@ -29,22 +32,33 @@ const hasAudioStream = (filePath) => {
 async function destroyVoiceSticker(stickerBuffer, audioBuffer, level) {
   const tmpDir = os.tmpdir()
   const stamp = Date.now()
-  
+
   // Save sticker as WebP
   const stickerIn = path.join(tmpDir, `vs_sticker_in_${stamp}.webp`)
   const stickerOut = path.join(tmpDir, `vs_sticker_out_${stamp}.webp`)
   fs.writeFileSync(stickerIn, stickerBuffer)
-  
+
   // Save audio as Ogg
   const audioIn = path.join(tmpDir, `vs_audio_in_${stamp}.ogg`)
   const audioOut = path.join(tmpDir, `vs_audio_out_${stamp}.ogg`)
   fs.writeFileSync(audioIn, audioBuffer)
 
+  // Quality profiles for stickers (similar to compressor)
+  const STICKER_PROFILES = [
+    { q: 60, name: "High" },
+    { q: 45, name: "Medium" },
+    { q: 30, name: "Low" },
+    { q: 20, name: "Minimal" },
+  ]
+
+  // Audio bitrates
+  const AUDIO_BITRATES = ["32k", "24k", "16k", "12k", "8k"]
+
   try {
     // 1. Process sticker visual (convert to GIF for ffmpeg, apply filters, back to WebP)
     const stickerGifIn = path.join(tmpDir, `vs_sticker_gif_in_${stamp}.gif`)
     const stickerGifOut = path.join(tmpDir, `vs_sticker_gif_out_${stamp}.gif`)
-    
+
     // WebP -> GIF
     const imCommand = process.platform === "win32"
       ? `magick "${stickerIn}" "${stickerGifIn}"`
@@ -58,20 +72,57 @@ async function destroyVoiceSticker(stickerBuffer, audioBuffer, level) {
     applyVisualTier(vfCmd, level, "sticker", true) // isVideoProcess = true for animated
     await runCommand(vfCmd, stickerGifOut, [stickerGifIn])
 
-    // GIF -> WebP (animated)
-    const webpCmd = `ffmpeg -i "${stickerGifOut}" -vcodec libwebp -lossless 0 -compression_level 6 -q:v 50 -loop 0 -preset picture -pix_fmt yuva420p "${stickerOut}" -y`
-    await new Promise((resolve, reject) => {
-      exec(webpCmd, (err) => (err ? reject(err) : resolve()))
-    })
+    // GIF -> WebP (animated) - try quality profiles until size fits
+    let finalSticker = null
+    for (const profile of STICKER_PROFILES) {
+      const webpCmd = `ffmpeg -i "${stickerGifOut}" -vcodec libwebp -lossless 0 -compression_level 6 -q:v ${profile.q} -loop 0 -preset picture -pix_fmt yuva420p "${stickerOut}" -y`
+      await new Promise((resolve, reject) => {
+        exec(webpCmd, (err) => (err ? reject(err) : resolve()))
+      })
 
-    // 2. Process audio with degradation
-    const afCmd = ffmpeg(audioIn)
-    applyAudioTier(afCmd, level, { format: "opus", bitrate: "32k" })
-    await runCommand(afCmd, audioOut, [audioIn])
+      if (!fs.existsSync(stickerOut)) continue
 
-    const finalSticker = fs.readFileSync(stickerOut)
-    const finalAudio = fs.readFileSync(audioOut)
-    
+      const stats = fs.statSync(stickerOut)
+      if (stats.size <= MAX_STICKER_SIZE) {
+        finalSticker = fs.readFileSync(stickerOut)
+        console.log(`[DESTROY VOICE] Sticker OK: ${(stats.size/1024).toFixed(1)}KB @ q:${profile.q}`)
+        break
+      }
+      console.log(`[DESTROY VOICE] Sticker too large: ${(stats.size/1024).toFixed(1)}KB > 1MB, trying lower quality`)
+    }
+
+    // If all profiles fail, use lowest quality anyway
+    if (!finalSticker && fs.existsSync(stickerOut)) {
+      finalSticker = fs.readFileSync(stickerOut)
+      const stats = fs.statSync(stickerOut)
+      console.warn(`[DESTROY VOICE] All profiles exceeded 1MB, using anyway: ${(stats.size/1024).toFixed(1)}KB`)
+    }
+
+    // 2. Process audio with degradation - try bitrates until size fits
+    let finalAudio = null
+    for (const bitrate of AUDIO_BITRATES) {
+      const afCmd = ffmpeg(audioIn)
+      applyAudioTier(afCmd, level, { format: "opus", bitrate })
+      await runCommand(afCmd, audioOut, [audioIn])
+
+      if (!fs.existsSync(audioOut)) continue
+
+      const stats = fs.statSync(audioOut)
+      if (stats.size <= MAX_AUDIO_SIZE) {
+        finalAudio = fs.readFileSync(audioOut)
+        console.log(`[DESTROY VOICE] Audio OK: ${(stats.size/1024).toFixed(1)}KB @ ${bitrate}`)
+        break
+      }
+      console.log(`[DESTROY VOICE] Audio too large: ${(stats.size/1024).toFixed(1)}KB > 1MB, trying lower bitrate`)
+    }
+
+    // If all bitrates fail, use lowest anyway
+    if (!finalAudio && fs.existsSync(audioOut)) {
+      finalAudio = fs.readFileSync(audioOut)
+      const stats = fs.statSync(audioOut)
+      console.warn(`[DESTROY VOICE] All bitrates exceeded 1MB, using anyway: ${(stats.size/1024).toFixed(1)}KB`)
+    }
+
     return { sticker: finalSticker, audio: finalAudio }
   } finally {
     // Cleanup
