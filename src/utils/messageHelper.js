@@ -37,6 +37,7 @@ function buildPayload({
   mimetype = null,
   fileName = null,
   mentions = null,
+  sound = null,
 }) {
   const bodyText =
     typeof text === "string" && text.length > 0 ? text : caption || ""
@@ -66,6 +67,15 @@ function buildPayload({
     case "sticker":
       return {
         sticker: media,
+        ...extra,
+      }
+
+    case "audiosticker":
+    case "voiceSticker":
+    case "audioSticker":
+      return {
+        sticker: media,
+        sound: sound || null,
         ...extra,
       }
 
@@ -154,6 +164,7 @@ async function sendSmartMessage(sock, jid, opts = {}, defaultQuoted = null) {
     fileName = null,
     mimetype = null,
     mentions = null,
+    sound = null,
     maxAttempts = 12,
     intervalMs = 5000,
   } = opts
@@ -167,6 +178,7 @@ async function sendSmartMessage(sock, jid, opts = {}, defaultQuoted = null) {
     mimetype,
     fileName,
     mentions,
+    sound,
   })
 
   let quotedMessage = null

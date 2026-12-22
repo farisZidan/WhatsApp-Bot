@@ -5,7 +5,6 @@ const {
   compressVideoToSticker,
   extractAudioForSticker,
 } = require("./compressor")
-const messageHelper = require("../../utils/messageHelper")
 
 const MUTE_FLAGS = new Set(["mute", "m", "nosound", "noaudio", "tanpasuara"])
 
@@ -35,13 +34,7 @@ module.exports = {
     if (ctx.hasAudioSticker) {
       try {
         const { sticker, audio } = await ctx.downloadAudioSticker()
-        await messageHelper.sendAudioSticker(
-          ctx.sock,
-          ctx.chat,
-          sticker,
-          audio,
-          null,
-        )
+        await ctx.send({ media: sticker, type: "audioSticker", sound: audio })
         return
       } catch (e) {
         return await ctx.reply(
@@ -92,13 +85,7 @@ module.exports = {
         console.log(
           `[STIKER SUCCESS] Mengirim sticker bersuara (audio ${(audioResult.buffer.length / 1024).toFixed(1)} KB, ${audioResult.duration.toFixed(2)}s)`,
         )
-        await messageHelper.sendAudioSticker(
-          ctx.sock,
-          ctx.chat,
-          finalStickerBuffer,
-          audioResult.buffer,
-          null,
-        )
+        await ctx.send({ media: finalStickerBuffer, type: "audioSticker", sound: audioResult.buffer })
       } else {
         console.log(`[STIKER SUCCESS] Mengirim sticker biasa`)
         await ctx.send({ media: finalStickerBuffer, type: "sticker" })
