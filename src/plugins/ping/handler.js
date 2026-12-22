@@ -28,7 +28,9 @@ async function handlePing(ctx) {
     default: {
       const response = service.getPingResponse()
 
-      if (response.type === "sticker") {
+      if (response.type === "audioSticker") {
+        await ctx.send({ media: response.buffer, type: "audioSticker", sound: response.audio, reply: true })
+      } else if (response.type === "sticker") {
         await ctx.send({ media: response.buffer, type: "sticker", reply: true })
       } else {
         await ctx.send(response, {reply: true})
