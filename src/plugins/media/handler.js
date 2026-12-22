@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const ffmpeg = require('fluent-ffmpeg');
 const exifr = require('exifr');
-const { destroyMedia } = require('./destroyer');
+const { destroyMedia, destroyVoiceSticker } = require('./destroyer');
 const { Sticker, StickerTypes } = require('wa-sticker-formatter');
 
 const mediaPlugin = {
@@ -58,6 +58,20 @@ const mediaPlugin = {
         level = Math.max(1, Math.min(100, level)); 
         
         const mediaData = await ctx.downloadMedia();
+
+        // Handle voice sticker (audioSticker) - has both sticker and audio
+        if (ctx.hasAudioSticker) {
+            try {
+                const { sticker: stickerBuffer, audio: audioBuffer } = await ctx.downloadAudioSticker();
+                const { sticker: finalSticker, audio: finalAudio } = await destroyVoiceSticker(stickerBuffer, audioBuffer, level);
+                await ctx.send({ media: finalSticker, type: "audioSticker", sound: finalAudio, reply: true });
+                return;
+            } catch (err) {
+                console.error("[VOICE STICKER DESTROY ERROR]", err);
+                return await ctx.reply("❌ Gagal merusak voice sticker.");
+            }
+        }
+
         if (!mediaData || !mediaData.buffer) return await ctx.reply("❌ Gagal mengunduh media.");
 
         try {
