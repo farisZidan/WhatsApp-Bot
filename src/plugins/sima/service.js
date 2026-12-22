@@ -241,7 +241,7 @@ function formatScheduleList(schedules, styleOverrides = {}) {
 
 // Format Pesan Presensi Otomatis Sukses
 function formatAttendanceSuccess(kelas) {
-  const STYLE = { ...DEFAULT_STYLE, ...styleOverrides }
+  const STYLE = DEFAULT_STYLE
   
   let msg =
     `✅ *Presensi Otomatis Berhasil!*\n\n` +
@@ -267,6 +267,8 @@ function formatAttendanceSuccess(kelas) {
 
 // Format Pesan Presensi Otomatis Gagal
 function formatAttendanceFail(kelas) {
+  const STYLE = DEFAULT_STYLE
+  
   let msg =
     `❌ *Presensi Otomatis Gagal!*\n\n` +
     `📚 Mata Kuliah: *${kelas.nm_makul || kelas.matkul}*\n` +
