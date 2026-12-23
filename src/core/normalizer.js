@@ -115,7 +115,13 @@ async function buildContext(sock, m) {
   const quotedAudioSticker = quotedMessage
     ? extractAudioSticker(quotedMessage)
     : null
-  const isAudioSticker = !!ownAudioPair || !!quotedAudioSticker
+  // Kutipan dari WhatsApp tidak membawa audioMessage (stiker suara terkirim sebagai stiker biasa),
+  // jadi pesan asli dicek lewat cache stanzaId
+  const cachedAudioSticker = stanzaId
+    ? extractAudioSticker(await mediaStore.getMediaPayload(stanzaId))
+    : null
+  const isAudioSticker =
+    !!ownAudioPair || !!quotedAudioSticker || !!cachedAudioSticker
 
   // ==========================================
   // SIMPAN MEDIA KE DALAM CACHE & DISK
