@@ -25,9 +25,18 @@ let albumLinks = new Map()
 let needsSync = false
 let isWriting = false
 
+// JSON mengubah Buffer menjadi { type: "Buffer", data: [...] }. Baileys menurunkan
+// kunci enkripsi media dari mediaKey, jadi bentuk itu menghasilkan "Media MAC mismatch".
+// Reviver ini mengembalikan Buffer saat payload dibaca dari Redis atau backup disk.
+function reviveBuffers(_key, value) {
+  return value && value.type === "Buffer" && Array.isArray(value.data)
+    ? Buffer.from(value.data)
+    : value
+}
+
 if (fs.existsSync(BACKUP_FILE)) {
   try {
-    const data = JSON.parse(fs.readFileSync(BACKUP_FILE, "utf-8"))
+    const data = JSON.parse(fs.readFileSync(BACKUP_FILE, "utf-8"), reviveBuffers)
     diskCache = new Map(Object.entries(data.media || {}))
     albumLinks = new Map(Object.entries(data.albums || {}))
   } catch (err) {
@@ -90,7 +99,7 @@ async function getMediaPayload(messageId) {
   if (redis.isReady) {
     try {
       const cached = await redis.get(`media:${messageId}`)
-      if (cached) return JSON.parse(cached)
+      if (cached) return JSON.parse(cached, reviveBuffers)
     } catch (_) {}
   }
   return diskCache.get(messageId) ?? null
@@ -119,4 +128,5 @@ module.exports = {
   redisClient: redis,
   saveAlbumLink,
   getAlbumChildrenPayloads,
+  reviveBuffers,
 }

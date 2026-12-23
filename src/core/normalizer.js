@@ -2,7 +2,11 @@
 const downloader = require("./media/downloader")
 const mediaStore = require("./media/mediaStore")
 const messageHelper = require("../utils/messageHelper")
-const { extractAudioSticker, extractAudioStickerFromReply } = require("../utils/audioStickerHelper")
+const {
+  extractAudioSticker,
+  extractAudioStickerFromReply,
+  toAudioStickerPayload,
+} = require("../utils/audioStickerHelper")
 const { handleAlbumMessage } = require("./media/albumAggregator")
 
 const MEDIA_KEYS = [
@@ -55,24 +59,6 @@ const extractMediaPayload = (msgObj) => {
   return { [type]: unwrapped[type] }
 }
 
-// Sticker Audio Helper: Mengekstrak pasangan stickerMessage & audioMessage dari pesan
-const extractAudioStickerPair = (msgObj) => {
-  const unwrapped = unwrapMessage(msgObj)
-  if (!unwrapped) return null
-
-  const stickerMessage =
-    unwrapped.stickerMessage ||
-    unwrapped.stickerAudioMessage?.stickerMessage ||
-    null
-  const audioMessage =
-    unwrapped.audioMessage ||
-    unwrapped.stickerAudioMessage?.audioMessage ||
-    null
-
-  if (!stickerMessage || !audioMessage) return null
-  return { stickerMessage, audioMessage }
-}
-
 
 
 async function buildContext(sock, m) {
@@ -95,28 +81,17 @@ async function buildContext(sock, m) {
   const msgType = getMsgType(m.message)
   if (!msgType) return null
 
-  const audioSticker = extractAudioSticker(m)
-  // Check for reply-based audio sticker: stickerMessage that quotes an audioMessage
-  const replyAudioSticker = extractAudioStickerFromReply(m)
-  const isAudioSticker = !!audioSticker || !!replyAudioSticker
+  // Stiker suara yang dikirim langsung ke bot (bentuk wrapper atau nested)
+  const audioSticker = extractAudioSticker(m.message)
+  // Stiker yang me-reply audio (pola pembuatan stiker suara)
+  const replyAudioSticker = extractAudioStickerFromReply(m.message)
+  const ownAudioPair = audioSticker || replyAudioSticker
 
   let realMessage = unwrapMessage(m.message) || m.message
   let realMsgType = getMsgType(realMessage)
 
-  if (isAudioSticker) {
-    if (audioSticker) {
-      // Native audioStickerMessage wrapper
-      realMessage = {
-        stickerMessage: audioSticker.stickerMessage,
-        audioMessage: audioSticker.audioMessage,
-      }
-    } else if (replyAudioSticker) {
-      // Reply-based: current message is sticker, quoted message is audio
-      realMessage = {
-        stickerMessage: replyAudioSticker.stickerMessage,
-        audioMessage: replyAudioSticker.audioMessage,
-      }
-    }
+  if (ownAudioPair) {
+    realMessage = toAudioStickerPayload(ownAudioPair)
     realMsgType = "stickerMessage"
   }
 
@@ -136,12 +111,24 @@ async function buildContext(sock, m) {
   const hasQuotedMedia = !!quotedMediaPayload
   const stanzaId = contextInfo.stanzaId
 
+  // Pesan biasa yang me-reply stiker suara (mis. "ping set" di atas stiker suara)
+  const quotedAudioSticker = quotedMessage
+    ? extractAudioSticker(quotedMessage)
+    : null
+  // Kutipan dari WhatsApp tidak membawa audioMessage (stiker suara terkirim sebagai stiker biasa),
+  // jadi pesan asli dicek lewat cache stanzaId
+  const cachedAudioSticker = stanzaId
+    ? extractAudioSticker(await mediaStore.getMediaPayload(stanzaId))
+    : null
+  const isAudioSticker =
+    !!ownAudioPair || !!quotedAudioSticker || !!cachedAudioSticker
+
   // ==========================================
   // SIMPAN MEDIA KE DALAM CACHE & DISK
   // ==========================================
   const hasMedia = MEDIA_KEYS.includes(realMsgType)
 
-  if (isAudioSticker || hasMedia) {
+  if (ownAudioPair || hasMedia) {
     await mediaStore.saveMedia(m.key.id, realMessage)
   }
 
@@ -175,6 +162,10 @@ async function buildContext(sock, m) {
   const hasReactedMedia = reactedMessagePayload
     ? !!extractMediaPayload(reactedMessagePayload)
     : false
+  const hasReactedAudioSticker = reactedMessagePayload
+    ? !!extractAudioSticker(reactedMessagePayload)
+    : false
+  const hasAudioSticker = isAudioSticker || hasReactedAudioSticker
 
   const albumMessage = realMessage.albumMessage
   const isAlbumParent = !!albumMessage
@@ -196,36 +187,23 @@ async function buildContext(sock, m) {
   // AUDIO STICKER RESOLVER (closure over buildContext variables)
   // ==========================================
   const resolveAudioStickerPayload = async () => {
-    // 1. Jika ini reply-based audio sticker (sticker quoting audio), audio is in quoted message
-    if (replyAudioSticker) {
-      // The sticker is in the current message, audio is in the quoted message
-      // We already have both from extractAudioStickerFromReply
-      return replyAudioSticker
-    }
+    // 1. Pesan ini sendiri adalah stiker suara (langsung atau stiker yang me-reply audio)
+    if (ownAudioPair) return ownAudioPair
 
-    // 2. Native audioStickerMessage wrapper - check current message
-    if (audioSticker) {
-      const ownCached = await mediaStore.getMediaPayload(m.key.id)
-      const pairFromOwn =
-        extractAudioStickerPair(ownCached) || extractAudioStickerPair(realMessage)
-      if (pairFromOwn) return pairFromOwn
-    }
+    // 2. Pesan ini me-reply stiker suara (quoted langsung)
+    if (quotedAudioSticker) return quotedAudioSticker
 
-    // 3. Jika ini reply, cek cache stanzaId dulu lalu quotedMessage
+    // 3. Cache dari stanzaId (pesan yang di-reply sudah pernah diterima bot)
     if (stanzaId) {
-      const cachedQuoted = await mediaStore.getMediaPayload(stanzaId)
-      const pairFromCache = extractAudioStickerPair(cachedQuoted)
+      const pairFromCache = extractAudioSticker(
+        await mediaStore.getMediaPayload(stanzaId),
+      )
       if (pairFromCache) return pairFromCache
     }
 
-    if (quotedMessage) {
-      const pairFromQuoted = extractAudioStickerPair(quotedMessage)
-      if (pairFromQuoted) return pairFromQuoted
-    }
-
-    // 4. Jika reaction ke pesan audio-sticker
+    // 4. Reaksi pada stiker suara
     if (isReaction && reactedMessagePayload) {
-      const pairFromReaction = extractAudioStickerPair(reactedMessagePayload)
+      const pairFromReaction = extractAudioSticker(reactedMessagePayload)
       if (pairFromReaction) return pairFromReaction
     }
 
@@ -246,7 +224,7 @@ async function buildContext(sock, m) {
     messageId: m.key.id,
     text: String(text).trim(),
     hasMedia: hasMedia || isAlbumChild || hasQuotedMedia || hasReactedMedia,
-    hasAudioSticker: isAudioSticker,
+    hasAudioSticker: hasAudioSticker,
     quoted: quotedMessage,
     stanzaId: stanzaId || reactionTargetId,
     isReaction,
