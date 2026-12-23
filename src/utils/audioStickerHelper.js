@@ -1,67 +1,85 @@
-const WRAPPER = "audioStickerMessage"
+// src/utils/audioStickerHelper.js
+// Stiker suara = stickerMessage yang punya audioMessage di dalamnya.
+// WhatsApp mengirimnya dalam dua bentuk (input: objek `message`, bukan wrapper `m`):
+//   1. Bentuk wrapper (Baileys >= 7.3, mengikuti WA Web):
+//        { audioStickerMessage: { message: { stickerMessage: { ..., audioMessage } } } }
+//   2. Bentuk langsung (juga terbaca oleh Baileys 7.0.0-rc14):
+//        { stickerMessage: { ..., audioMessage } }
+// Keduanya dinormalisasi ke { stickerMessage, audioMessage }.
 
-function isAudioStickerMessage(msg) {
-  return !!msg?.message?.[WRAPPER]
+const WRAPPER_KEYS = [
+  "viewOnceMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+  "ephemeralMessage",
+  "documentWithCaptionMessage",
+]
+
+function getType(obj) {
+  if (!obj || typeof obj !== "object") return null
+  return Object.keys(obj).find(
+    (key) => key !== "messageContextInfo" && key !== "senderKeyDistributionMessage",
+  )
 }
 
-function extractAudioSticker(msg) {
-  const wrapper = msg?.message?.[WRAPPER]
-  const inner = wrapper?.message
-  const stickerMessage = inner?.stickerMessage
-  const audioMessage = stickerMessage?.audioMessage
-
-  if (!stickerMessage || !audioMessage) return null
-
-  return { stickerMessage, audioMessage }
+// Membuka wrapper viewOnce / ephemeral / documentWithCaption
+function unwrapMessage(message) {
+  let curr = message
+  for (let i = 0; i < 5 && curr; i++) {
+    const type = getType(curr)
+    if (!type || !WRAPPER_KEYS.includes(type)) break
+    curr = curr[type]?.message
+  }
+  return curr
 }
 
-/**
- * Extract audio sticker from reply pattern:
- * - Current message is a stickerMessage
- * - Quoted message (contextInfo.quotedMessage) contains an audioMessage
- * This is how WhatsApp voice stickers work - they are reply-only
- */
-function extractAudioStickerFromReply(msg) {
-  const rawMsg = msg?.message
-  if (!rawMsg) return null
+// Mengekstrak pasangan { stickerMessage, audioMessage } dari objek message.
+// Dipakai untuk pesan langsung, pesan yang di-quote, cache, dan reaksi.
+function extractAudioSticker(message) {
+  const inner = unwrapMessage(message)
+  if (!inner) return null
 
-  const unwrapped = rawMsg
-  // Check if current message is a stickerMessage
-  const stickerMessage = unwrapped.stickerMessage
+  const wrapped = inner.audioStickerMessage?.message
+  const stickerMessage = wrapped?.stickerMessage || inner.stickerMessage
   if (!stickerMessage) return null
 
-  // Get contextInfo from sticker message
-  const contextInfo = stickerMessage.contextInfo
-  if (!contextInfo) return null
-
-  // Check quoted message for audioMessage
-  const quotedMessage = contextInfo.quotedMessage
-  if (!quotedMessage) return null
-
-  // Unwrap quoted message if it has wrappers
-  let innerQuoted = quotedMessage
-  const wrapperKeys = [
-    "viewOnceMessage",
-    "viewOnceMessageV2",
-    "viewOnceMessageV2Extension",
-    "ephemeralMessage",
-    "documentWithCaptionMessage",
-  ]
-  
-  for (let i = 0; i < 5 && innerQuoted; i++) {
-    const type = Object.keys(innerQuoted).find(
-      (key) =>
-        key !== "messageContextInfo" && key !== "senderKeyDistributionMessage",
-    )
-    if (!type || !wrapperKeys.includes(type)) break
-    innerQuoted = innerQuoted[type]?.message
-  }
-
-  // Look for audioMessage in quoted message
-  const audioMessage = innerQuoted?.audioMessage
+  const audioMessage = stickerMessage.audioMessage || wrapped?.audioMessage
   if (!audioMessage) return null
 
   return { stickerMessage, audioMessage }
 }
 
-module.exports = { isAudioStickerMessage, extractAudioSticker, extractAudioStickerFromReply }
+// Bentuk payload yang disimpan ke cache & dipakai downloader: audio tetap nested
+function toAudioStickerPayload(pair) {
+  return {
+    stickerMessage: { ...pair.stickerMessage, audioMessage: pair.audioMessage },
+  }
+}
+
+/**
+ * Pola balasan: stiker (pesan sekarang) me-reply audio (pesan yang di-quote).
+ * Dipakai saat membuat stiker suara dari audio.
+ */
+function extractAudioStickerFromReply(message) {
+  const inner = unwrapMessage(message)
+  const stickerMessage = inner?.stickerMessage
+  const quoted = stickerMessage?.contextInfo?.quotedMessage
+  if (!quoted) return null
+
+  const audioMessage = unwrapMessage(quoted)?.audioMessage
+  if (!audioMessage) return null
+
+  return { stickerMessage, audioMessage }
+}
+
+function isAudioStickerMessage(message) {
+  return !!extractAudioSticker(message)
+}
+
+module.exports = {
+  unwrapMessage,
+  isAudioStickerMessage,
+  extractAudioSticker,
+  extractAudioStickerFromReply,
+  toAudioStickerPayload,
+}
