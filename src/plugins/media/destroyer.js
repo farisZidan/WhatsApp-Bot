@@ -206,21 +206,33 @@ async function destroyVoiceSticker(stickerBuffer, audioBuffer, level) {
 
       if (!fs.existsSync(audioOut)) continue
 
-    // 2. Process audio with degradation using applyAudioTier (opus format)
-    const afCmd = ffmpeg(audioIn)
-    applyAudioTier(afCmd, level, { format: "opus", bitrate: "32k" })
-    await runCommand(afCmd, audioOut, [audioIn])
+      const audioStats = fs.statSync(audioOut)
+      if (audioStats.size <= MAX_AUDIO_SIZE) {
+        finalAudio = fs.readFileSync(audioOut)
+        console.log(`[DESTROY VOICE] Audio OK: ${(audioStats.size/1024).toFixed(1)}KB @ ${bitrate}`)
+        break
+      }
+      console.log(`[DESTROY VOICE] Audio too large: ${(audioStats.size/1024).toFixed(1)}KB > ${MAX_AUDIO_SIZE/1024}KB, trying lower bitrate`)
+    }
 
-    // Read processed files
-    let finalSticker = fs.readFileSync(stickerOut)
-    let finalAudio = fs.readFileSync(audioOut)
+    // If all bitrates fail, use last one anyway
+    if (!finalAudio && fs.existsSync(audioOut)) {
+      finalAudio = fs.readFileSync(audioOut)
+      const stats = fs.statSync(audioOut)
+      console.warn(`[DESTROY VOICE] All bitrates exceeded limit, using anyway: ${(stats.size/1024).toFixed(1)}KB`)
+    }
+
+    // Read processed sticker (already declared above)
+    if (!finalSticker && fs.existsSync(stickerOut)) {
+      finalSticker = fs.readFileSync(stickerOut)
+    }
 
     // Enforce size limits
-    if (finalSticker.length > MAX_STICKER_SIZE) {
+    if (finalSticker && finalSticker.length > MAX_STICKER_SIZE) {
       console.log(`[VOICE STICKER] Sticker size ${(finalSticker.length / 1024).toFixed(1)}KB exceeds limit, re-compressing...`)
       finalSticker = await recompressStickerToLimit(finalSticker, level, true)
     }
-    if (finalAudio.length > MAX_AUDIO_SIZE) {
+    if (finalAudio && finalAudio.length > MAX_AUDIO_SIZE) {
       console.log(`[VOICE STICKER] Audio size ${(finalAudio.length / 1024).toFixed(1)}KB exceeds limit, re-compressing...`)
       finalAudio = await recompressAudioToLimit(finalAudio)
     }
