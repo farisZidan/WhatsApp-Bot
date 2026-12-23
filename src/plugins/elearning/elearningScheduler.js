@@ -107,10 +107,18 @@ function initElearningTasks(sock) {
 
             for (const task of urgentTasks) {
                 try {
+                    const raw = task.course_name || ""
+                    const course =
+                      raw.length <= 28
+                        ? raw
+                        : raw
+                            .slice(0, 29)
+                            .replace(/(?:^|\s+)\S*$/, "")
+                            .trim()
                     const alertText = 
                         `🚨 *PERINGATAN DEADLINE (< 3 JAM)!*\n\n` +
                         `📌 *${task.title}*\n` +
-                        `├ 📚 Matkul: ${task.course_name}\n` +
+                        `├ 📚 Matkul: ${course}\n` +
                         `└ ⏰ Deadline: ${service.formatDate(task.deadline)}\n\n` +
                         `Segera selesaikan tugas ini sebelum ditutup!`;
 
