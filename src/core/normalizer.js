@@ -1,20 +1,107 @@
 // src/core/normalizer.js
-const downloader = require('./media/downloader');
-const mediaStore = require('./media/mediaStore'); 
-const messageHelper = require('../utils/messageHelper');
-const { extractAudioSticker } = require('../utils/audioStickerHelper');
-const { handleAlbumMessage } = require('./media/albumAggregator');
+const downloader = require("./media/downloader")
+const mediaStore = require("./media/mediaStore")
+const messageHelper = require("../utils/messageHelper")
+const { extractAudioSticker } = require("../utils/audioStickerHelper")
+const { handleAlbumMessage } = require("./media/albumAggregator")
 
+const MEDIA_KEYS = [
+  "imageMessage",
+  "videoMessage",
+  "documentMessage",
+  "stickerMessage",
+  "audioMessage",
+]
+
+const WRAPPER_KEYS = [
+  "viewOnceMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+  "ephemeralMessage",
+  "documentWithCaptionMessage",
+]
 
 // 🛡️ FUNGSI UNIVERSAL: Pembersih JID (Menghapus Device ID & Menyamakan Domain)
 const cleanJid = (jid) => {
-    if (!jid) return '';
-    return jid.replace(/:\d+/, '').replace(/@c\.us/, '@s.whatsapp.net');
-};
+  if (!jid) return ""
+  return jid.replace(/:\d+/, "").replace(/@c\.us/, "@s.whatsapp.net")
+}
 
 const getMsgType = (msgObj) => {
-    return Object.keys(msgObj).find(key => key !== 'messageContextInfo' && key !== 'senderKeyDistributionMessage');
-};
+  if (!msgObj || typeof msgObj !== "object") return null
+  return Object.keys(msgObj).find(
+    (key) =>
+      key !== "messageContextInfo" && key !== "senderKeyDistributionMessage",
+  )
+}
+
+// Membuka wrapper Baileys (viewOnce, ephemeral, documentWithCaption)
+const unwrapMessage = (msgObj) => {
+  let curr = msgObj
+  for (let i = 0; i < 5 && curr; i++) {
+    const type = getMsgType(curr)
+    if (!type || !WRAPPER_KEYS.includes(type)) break
+    curr = curr[type]?.message
+  }
+  return curr
+}
+
+// Mengambil payload media bersih dalam bentuk { [mediaKey]: payload }
+const extractMediaPayload = (msgObj) => {
+  const unwrapped = unwrapMessage(msgObj)
+  if (!unwrapped) return null
+  const type = getMsgType(unwrapped)
+  if (!type || !MEDIA_KEYS.includes(type)) return null
+  return { [type]: unwrapped[type] }
+}
+
+// Sticker Audio Helper: Mengekstrak pasangan stickerMessage & audioMessage dari pesan
+const extractAudioStickerPair = (msgObj) => {
+  const unwrapped = unwrapMessage(msgObj)
+  if (!unwrapped) return null
+
+  const stickerMessage =
+    unwrapped.stickerMessage ||
+    unwrapped.stickerAudioMessage?.stickerMessage ||
+    null
+  const audioMessage =
+    unwrapped.audioMessage ||
+    unwrapped.stickerAudioMessage?.audioMessage ||
+    null
+
+  if (!stickerMessage || !audioMessage) return null
+  return { stickerMessage, audioMessage }
+}
+
+const resolveAudioStickerPayload = async () => {
+  // 1. Jika ini reply, cek cache stanzaId dulu lalu quotedMessage
+  if (stanzaId) {
+    const cachedQuoted = await mediaStore.getMediaPayload(stanzaId)
+    const pairFromCache = extractAudioStickerPair(cachedQuoted)
+    if (pairFromCache) return pairFromCache
+  }
+
+  if (quotedMessage) {
+    const pairFromQuoted = extractAudioStickerPair(quotedMessage)
+    if (pairFromQuoted) return pairFromQuoted
+  }
+
+  // 2. Jika reaction ke pesan audio-sticker
+  if (isReaction && reactedMessagePayload) {
+    const pairFromReaction = extractAudioStickerPair(reactedMessagePayload)
+    if (pairFromReaction) return pairFromReaction
+  }
+
+  // 3. Pesan audio-sticker itu sendiri
+  if (isAudioSticker) {
+    const ownCached = await mediaStore.getMediaPayload(m.key.id)
+    const pairFromOwn =
+      extractAudioStickerPair(ownCached) || extractAudioStickerPair(realMessage)
+    if (pairFromOwn) return pairFromOwn
+  }
+
+  return null
+}
 
 async function buildContext(sock, m) {
   const rawChat = m.key.remoteJid
@@ -23,18 +110,14 @@ async function buildContext(sock, m) {
   // ==========================================
   // 🎯 EKSTRAKSI JID UNIVERSAL & BERSIH
   // ==========================================
-  const chat = cleanJid(rawChat) // ID Ruangan (Group JID / Personal JID)
-
-  // Cari participant di m.key.participant ATAU m.participant
+  const chat = cleanJid(rawChat)
   const rawParticipant = m.key.participant || m.participant
-  const sender = isGroup ? cleanJid(rawParticipant) : chat // Selalu JID Individu Pengirim
+  const sender = isGroup ? cleanJid(rawParticipant) : chat
 
-  // 🎯 EKSTRAKSI NOMOR TELEPON BERSIH (Mendukung @lid & @s.whatsapp.net)
-  // Jika ada remoteJidAlt (biasanya berisi 628xxx@s.whatsapp.net), ambil itu. Jika tidak, bersihkan dari sender.
   const rawAlt =
     m.key.remoteJidAlt || (isGroup ? m.key.participantAlt || "" : "")
   const cleanPhoneSource = rawAlt || sender
-  const senderPhone = cleanPhoneSource.replace(/\D/g, "") // Ambil digit angkanya saja (misal: 628995700653)
+  const senderPhone = cleanPhoneSource.replace(/\D/g, "")
   const chatPhone = chat.replace(/\D/g, "")
 
   const msgType = getMsgType(m.message)
@@ -43,8 +126,8 @@ async function buildContext(sock, m) {
   const audioSticker = extractAudioSticker(m)
   const isAudioSticker = !!audioSticker
 
-  let realMessage = m.message
-  let realMsgType = msgType
+  let realMessage = unwrapMessage(m.message) || m.message
+  let realMsgType = getMsgType(realMessage)
 
   if (isAudioSticker) {
     realMessage = {
@@ -52,51 +135,42 @@ async function buildContext(sock, m) {
       audioMessage: audioSticker.audioMessage,
     }
     realMsgType = "stickerMessage"
-  } else if (msgType === "viewOnceMessageV2") {
-    realMessage = m.message.viewOnceMessageV2.message
-    realMsgType = getMsgType(realMessage)
   }
 
   const contextInfo =
     realMessage.extendedTextMessage?.contextInfo ||
     realMessage.imageMessage?.contextInfo ||
     realMessage.videoMessage?.contextInfo ||
+    realMessage.documentMessage?.contextInfo ||
+    realMessage.audioMessage?.contextInfo ||
     {}
-  const quotedMessage = contextInfo.quotedMessage
+
+  const rawQuoted = contextInfo.quotedMessage
+  const quotedMessage = rawQuoted ? unwrapMessage(rawQuoted) : null
+  const quotedMediaPayload = quotedMessage
+    ? extractMediaPayload(quotedMessage)
+    : null
+  const hasQuotedMedia = !!quotedMediaPayload
   const stanzaId = contextInfo.stanzaId
 
   // ==========================================
   // SIMPAN MEDIA KE DALAM CACHE & DISK
   // ==========================================
-  const hasMedia = [
-    "imageMessage",
-    "videoMessage",
-    "documentMessage",
-    "stickerMessage",
-    "audioMessage",
-  ].includes(realMsgType)
-  const hasQuotedMedia = quotedMessage
-    ? [
-        "imageMessage",
-        "videoMessage",
-        "documentMessage",
-        "stickerMessage",
-        "audioMessage",
-      ].includes(getMsgType(quotedMessage))
-    : false
+  const hasMedia = MEDIA_KEYS.includes(realMsgType)
 
-  if (isAudioSticker) {
-    // simpan dua payload sekaligus di bawah satu message id
-    await mediaStore.saveMedia(m.key.id, realMessage)
-  } else if (hasMedia) {
+  if (isAudioSticker || hasMedia) {
     await mediaStore.saveMedia(m.key.id, realMessage)
   }
 
-  if (hasQuotedMedia && stanzaId) {
-    await mediaStore.saveMedia(stanzaId, quotedMessage)
+  // Simpan media dari reply hanya jika belum ada cache untuk stanzaId tersebut
+  if (stanzaId && quotedMediaPayload) {
+    const existing = await mediaStore.getMediaPayload(stanzaId)
+    if (!existing) {
+      await mediaStore.saveMedia(stanzaId, quotedMediaPayload)
+    }
   }
 
-  let text =
+  const text =
     realMessage.conversation ||
     realMessage.extendedTextMessage?.text ||
     realMessage.imageMessage?.caption ||
@@ -116,13 +190,7 @@ async function buildContext(sock, m) {
   }
 
   const hasReactedMedia = reactedMessagePayload
-    ? [
-        "imageMessage",
-        "videoMessage",
-        "documentMessage",
-        "stickerMessage",
-        "audioMessage",
-      ].includes(getMsgType(reactedMessagePayload))
+    ? !!extractMediaPayload(reactedMessagePayload)
     : false
 
   const albumMessage = realMessage.albumMessage
@@ -147,10 +215,10 @@ async function buildContext(sock, m) {
   const baseCtx = {
     sock,
     raw: m,
-    chat, // 📍 JID Ruangan Asli (bisa @lid / @g.us)
-    sender, // 👤 JID Individu Asli Pengirim
-    senderPhone, // 📱 Nomor telepon bersih pengirim (untuk whitelist/pembacaan mudah)
-    chatPhone, // 📱 Nomor telepon bersih ruangan
+    chat,
+    sender,
+    senderPhone,
+    chatPhone,
     isGroup,
     messageId: m.key.id,
     text: String(text).trim(),
@@ -159,7 +227,7 @@ async function buildContext(sock, m) {
     quoted: quotedMessage,
     stanzaId: stanzaId || reactionTargetId,
     isReaction,
-    reactionEmoji: reactionEmoji,
+    reactionEmoji,
 
     isAlbumParent,
     albumMediaCount,
@@ -168,37 +236,53 @@ async function buildContext(sock, m) {
     albumChildren: [],
 
     downloadMedia: async () => {
+      // 1. Prioritas utama: jika command dikirim lewat reply ke pesan lain
+      if (stanzaId || quotedMessage) {
+        const cachedQuoted = stanzaId
+          ? await mediaStore.getMediaPayload(stanzaId)
+          : null
+        const targetPayload =
+          extractMediaPayload(cachedQuoted) ||
+          quotedMediaPayload ||
+          cachedQuoted
+
+        if (targetPayload) {
+          return await downloader.downloadMedia(targetPayload)
+        }
+      }
+
+      // 2. Jika berasal dari reaction pada pesan media
+      if (isReaction && reactedMessagePayload) {
+        return await downloader.downloadMedia(
+          extractMediaPayload(reactedMessagePayload) || reactedMessagePayload,
+        )
+      }
+
+      // 3. Jika audio sticker pada pesan ini sendiri
       if (isAudioSticker) {
         const payload = await mediaStore.getMediaPayload(m.key.id)
-        return await downloader.downloadMedia({
-          stickerMessage: payload.stickerMessage,
-        })
+        const stickerPayload = payload?.stickerMessage
+          ? { stickerMessage: payload.stickerMessage }
+          : extractMediaPayload(realMessage)
+        return await downloader.downloadMedia(stickerPayload)
       }
-      if (baseCtx.isReaction && reactedMessagePayload) {
-        return await downloader.downloadMedia(reactedMessagePayload)
-      }
-      if (hasQuotedMedia) {
-        if (stanzaId) {
-          const fullQuotedPayload = await mediaStore.getMediaPayload(stanzaId)
-          if (fullQuotedPayload) {
-            return await downloader.downloadMedia(fullQuotedPayload)
-          }
-        }
-        return await downloader.downloadMedia(quotedMessage)
-      }
-      return await downloader.downloadMedia(realMessage)
+
+      // 4. Fallback: media pada pesan ini sendiri
+      const ownPayload = extractMediaPayload(realMessage) || realMessage
+      return await downloader.downloadMedia(ownPayload)
     },
 
     downloadAudioSticker: async () => {
-      if (!isAudioSticker) return null
-      const payload = await mediaStore.getMediaPayload(m.key.id)
-      if (!payload?.stickerMessage || !payload?.audioMessage) {
-        throw new Error("Payload audio sticker tidak ditemukan di cache")
+      const pair = await resolveAudioStickerPayload()
+      if (!pair?.stickerMessage || !pair?.audioMessage) {
+        return null // atau throw Error jika command mewajibkan audio-sticker
       }
+
       const [sticker, audio] = await Promise.all([
-        downloader.downloadMedia({ stickerMessage: payload.stickerMessage }),
-        downloader.downloadMedia({ audioMessage: payload.audioMessage }),
+        downloader.downloadMedia({ stickerMessage: pair.stickerMessage }),
+        downloader.downloadMedia({ audioMessage: pair.audioMessage }),
       ])
+
       return {
         sticker: sticker.buffer,
         audio: audio.buffer,
@@ -207,12 +291,10 @@ async function buildContext(sock, m) {
       }
     },
 
-    // Balasan cepat (tetap dipertahankan agar kompatibel dengan pemanggilan lama)
     reply: async (teks) => {
       return await messageHelper.replyMessage(sock, chat, { text: teks }, m)
     },
 
-    // Pengiriman terpadu dengan preprocessing otomatis & retry
     send: async (input, extraOpts = {}) => {
       if (
         typeof input === "object" &&
@@ -286,4 +368,4 @@ async function buildContext(sock, m) {
   return finalCtx
 }
 
-module.exports = { buildContext, cleanJid };
+module.exports = { buildContext, cleanJid }

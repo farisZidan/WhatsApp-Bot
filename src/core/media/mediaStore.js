@@ -1,106 +1,122 @@
-// src/core/media/mediaStore.js
-const { createClient } = require('redis');
-const fs = require('fs');
-const path = require('path');
+const { createClient } = require("redis")
+const fs = require("fs")
+const fsp = require("fs/promises")
+const path = require("path")
 
-const redis = createClient();
-// Trik agar error hanya dicetak 1 kali saja, tidak spam
-let redisErrorLogged = false;
-redis.on('error', () => {
-    if (!redisErrorLogged) {
-        console.error('[REDIS WARNING] Gagal terhubung ke Redis. Beralih ke RAM Lokal (Log selanjutnya dibisukan).');
-        redisErrorLogged = true;
-    }
-});
-redis.connect().catch(() => console.log('[REDIS] Memulai bot tanpa Redis.'));
+const redis = createClient()
+let redisErrorLogged = false
+redis.on("error", () => {
+  if (!redisErrorLogged) {
+    console.error(
+      "[REDIS WARNING] Gagal terhubung ke Redis. Beralih ke RAM Lokal (Log selanjutnya dibisukan).",
+    )
+    redisErrorLogged = true
+  }
+})
+redis.connect().catch(() => console.log("[REDIS] Memulai bot tanpa Redis."))
 
-const MAX_REDIS_CACHE = 50;
-const MAX_DISK_CACHE = 500; 
-const BACKUP_FILE = path.join(__dirname, '../../../media_backup.json');
+const MAX_REDIS_CACHE = 50
+const MAX_DISK_CACHE = 500
+const REDIS_TTL_SEC = 60 * 60 * 24 // 24 jam
+const BACKUP_FILE = path.join(__dirname, "../../../media_backup.json")
 
-let diskCache = new Map();
-let albumLinks = new Map(); // <--- NEW: PENYIMPAN RELASI PARENT-CHILD
-let needsSync = false;
+let diskCache = new Map()
+let albumLinks = new Map()
+let needsSync = false
+let isWriting = false
 
-// 1. Load Data
 if (fs.existsSync(BACKUP_FILE)) {
-    try {
-        const raw = fs.readFileSync(BACKUP_FILE, 'utf-8');
-        const data = JSON.parse(raw);
-        diskCache = new Map(Object.entries(data.media || {}));
-        albumLinks = new Map(Object.entries(data.albums || {}));
-    } catch (err) {}
+  try {
+    const data = JSON.parse(fs.readFileSync(BACKUP_FILE, "utf-8"))
+    diskCache = new Map(Object.entries(data.media || {}))
+    albumLinks = new Map(Object.entries(data.albums || {}))
+  } catch (err) {
+    console.error("[MEDIA STORE] Gagal membaca backup:", err.message)
+  }
 }
 
-// 2. Sync to Disk
-setInterval(() => {
-    if (needsSync) {
-        const dataToSave = {
-            media: Object.fromEntries(diskCache),
-            albums: Object.fromEntries(albumLinks) // Simpan juga relasinya
-        };
-        fs.writeFileSync(BACKUP_FILE, JSON.stringify(dataToSave));
-        needsSync = false;
-    }
-}, 5000); 
+setInterval(async () => {
+  if (!needsSync || isWriting) return
+  isWriting = true
+  needsSync = false
+
+  const tmpFile = `${BACKUP_FILE}.tmp`
+  const payload = JSON.stringify({
+    media: Object.fromEntries(diskCache),
+    albums: Object.fromEntries(albumLinks),
+  })
+
+  try {
+    await fsp.writeFile(tmpFile, payload, "utf-8")
+    await fsp.rename(tmpFile, BACKUP_FILE)
+  } catch (err) {
+    needsSync = true
+    console.error("[MEDIA STORE] Gagal sync ke disk:", err.message)
+  } finally {
+    isWriting = false
+  }
+}, 5000)
+
+function setDiskCache(key, value) {
+  if (diskCache.has(key)) diskCache.delete(key)
+  diskCache.set(key, value)
+  while (diskCache.size > MAX_DISK_CACHE) {
+    const oldestKey = diskCache.keys().next().value
+    diskCache.delete(oldestKey)
+  }
+}
 
 async function saveMedia(messageId, payload) {
-    if (!messageId || !payload) return;
-    diskCache.set(messageId, payload);
-    if (diskCache.size > MAX_DISK_CACHE) {
-      const firstKey = diskCache.keys().next().value
-      diskCache.delete(firstKey)
-    }
+  if (!messageId || !payload) return
+  setDiskCache(messageId, payload)
+  needsSync = true
 
-    needsSync = true;
-
-    if (redis.isReady) {
-        try {
-            await redis.set(`media:${messageId}`, JSON.stringify(payload));
-            await redis.lPush('media_tracker', messageId);
-            if (await redis.lLen('media_tracker') > MAX_REDIS_CACHE) {
-                const oldestId = await redis.rPop('media_tracker');
-                if (oldestId) await redis.del(`media:${oldestId}`);
-            }
-        } catch (e) {}
-    }
+  if (redis.isReady) {
+    try {
+      const key = `media:${messageId}`
+      await redis.set(key, JSON.stringify(payload), { EX: REDIS_TTL_SEC })
+      await redis.lRem("media_tracker", 0, messageId)
+      await redis.lPush("media_tracker", messageId)
+      while ((await redis.lLen("media_tracker")) > MAX_REDIS_CACHE) {
+        const oldestId = await redis.rPop("media_tracker")
+        if (oldestId) await redis.del(`media:${oldestId}`)
+      }
+    } catch (_) {}
+  }
 }
 
 async function getMediaPayload(messageId) {
-    if (redis.isReady) {
-        try {
-            const cached = await redis.get(`media:${messageId}`);
-            if (cached) {
-              try { return JSON.parse(cached) } catch (e) { /* fallback */ }
-            }
-        } catch (e) {}
-    }
-    if (diskCache.has(messageId)) return diskCache.get(messageId);
-    return null;
+  if (!messageId) return null
+  if (redis.isReady) {
+    try {
+      const cached = await redis.get(`media:${messageId}`)
+      if (cached) return JSON.parse(cached)
+    } catch (_) {}
+  }
+  return diskCache.get(messageId) ?? null
 }
 
-// ==========================================
-// FUNGSI BARU: ALBUM LINKER
-// ==========================================
 function saveAlbumLink(parentId, childrenIds) {
-    albumLinks.set(parentId, childrenIds);
-    needsSync = true;
+  if (!parentId || !Array.isArray(childrenIds)) return
+  albumLinks.set(parentId, childrenIds)
+  needsSync = true
 }
 
 async function getAlbumChildrenPayloads(parentId) {
-    if (!albumLinks.has(parentId)) return null;
-    
-    const childrenIds = albumLinks.get(parentId);
-    const payloads = [];
-    // Telusuri rantai file untuk mencari payload fisiknya
-    for (const id of childrenIds) {
-        const payload = await getMediaPayload(id);
-        if (payload) payloads.push(payload);
-    }
-    return payloads.length > 0 ? payloads : null;
+  if (!parentId || !albumLinks.has(parentId)) return null
+  const childrenIds = albumLinks.get(parentId)
+  const payloads = []
+  for (const id of childrenIds) {
+    const payload = await getMediaPayload(id)
+    if (payload) payloads.push(payload)
+  }
+  return payloads.length > 0 ? payloads : null
 }
 
-module.exports = { 
-    saveMedia, getMediaPayload, redisClient: redis,
-    saveAlbumLink, getAlbumChildrenPayloads // <--- Ekspor fungsi baru
-};
+module.exports = {
+  saveMedia,
+  getMediaPayload,
+  redisClient: redis,
+  saveAlbumLink,
+  getAlbumChildrenPayloads,
+}
