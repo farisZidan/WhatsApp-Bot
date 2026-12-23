@@ -4,6 +4,39 @@ const path = require("path")
 
 const stickerFilePath = path.join(__dirname, "../../../data/pingSticker.webp")
 const audioFilePath = path.join(__dirname, "../../../data/pingStickerAudio.ogg")
+const metaFilePath = path.join(__dirname, "../../../data/pingStickerMeta.json")
+
+// Helper membaca metadata tersimpan
+function getStoredMeta() {
+  try {
+    if (fs.existsSync(metaFilePath)) {
+      return JSON.parse(fs.readFileSync(metaFilePath, "utf8"))
+    }
+  } catch (e) {
+    console.error("[Ping Service] Gagal membaca metadata:", e)
+  }
+  return { isVoiceSticker: false }
+}
+
+// Helper menyimpan metadata
+function setStoredMeta(meta) {
+  const dir = path.dirname(metaFilePath)
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true })
+  }
+  fs.writeFileSync(metaFilePath, JSON.stringify(meta))
+}
+
+// Helper menghapus metadata
+function unsetStoredMeta() {
+  try {
+    if (fs.existsSync(metaFilePath)) {
+      fs.unlinkSync(metaFilePath)
+    }
+  } catch (e) {
+    console.error("[Ping Service] Gagal menghapus metadata:", e)
+  }
+}
 
 // Helper membaca buffer stiker tersimpan
 function getStoredStickerBuffer() {
@@ -17,14 +50,14 @@ function getStoredStickerBuffer() {
   return null
 }
 
-// Helper membaca buffer audio stiker tersimpan
+// Helper membaca buffer audio tersimpan (untuk voice sticker)
 function getStoredAudioBuffer() {
   try {
     if (fs.existsSync(audioFilePath)) {
       return fs.readFileSync(audioFilePath)
     }
   } catch (e) {
-    console.error("[Ping Service] Gagal membaca file audio stiker:", e)
+    console.error("[Ping Service] Gagal membaca file audio:", e)
   }
   return null
 }
@@ -38,7 +71,7 @@ function setStoredStickerBuffer(buffer) {
   fs.writeFileSync(stickerFilePath, buffer)
 }
 
-// Helper menyimpan buffer audio stiker ke file lokal
+// Helper menyimpan buffer audio ke file lokal
 function setStoredAudioBuffer(buffer) {
   const dir = path.dirname(audioFilePath)
   if (!fs.existsSync(dir)) {
@@ -61,23 +94,37 @@ function unsetStoredSticker() {
   }
 }
 
-// Logika Bisnis: Set Stiker Ping (mendukung voice sticker)
+// Helper menghapus file audio
+function unsetStoredAudio() {
+  try {
+    if (fs.existsSync(audioFilePath)) {
+      fs.unlinkSync(audioFilePath)
+    }
+  } catch (e) {
+    console.error("[Ping Service] Gagal menghapus file audio:", e)
+  }
+}
+
+// Logika Bisnis: Set Stiker Ping (regular atau voice sticker)
 async function handleSetSticker(ctx) {
   // if (!ctx.isAdmin) {
   //   return { success: false, message: "❌ Perintah ini khusus untuk admin." }
   // }
 
   let mediaData = null
+  let isVoiceSticker = false
+  let audioBuffer = null
+  
   try {
-    // Handle voice sticker (audioSticker) - has both sticker and audio
+    // Check if it's a voice sticker (audioSticker)
     if (ctx.hasAudioSticker) {
-      const { sticker: stickerBuffer, audio: audioBuffer } = await ctx.downloadAudioSticker()
-      setStoredStickerBuffer(stickerBuffer)
-      setStoredAudioBuffer(audioBuffer)
-      return { success: true, message: "✅ Stiker bersuara balasan ping berhasil diset!" }
+      isVoiceSticker = true
+      const { sticker: stickerBuffer, audio: audioBuf } = await ctx.downloadAudioSticker()
+      mediaData = { buffer: stickerBuffer }
+      audioBuffer = audioBuf
+    } else {
+      mediaData = await ctx.downloadMedia()
     }
-
-    mediaData = await ctx.downloadMedia()
   } catch (e) {
     console.error("[Ping Set] Gagal mengunduh media:", e)
   }
@@ -91,10 +138,14 @@ async function handleSetSticker(ctx) {
   }
 
   setStoredStickerBuffer(mediaData.buffer)
-  // Clear any existing audio when setting regular sticker
-  if (fs.existsSync(audioFilePath)) {
-    fs.unlinkSync(audioFilePath)
+  
+  if (isVoiceSticker && audioBuffer) {
+    setStoredAudioBuffer(audioBuffer)
+    setStoredMeta({ isVoiceSticker: true })
+    return { success: true, message: "✅ Voice Stiker balasan ping berhasil diset!" }
   }
+  
+  setStoredMeta({ isVoiceSticker: false })
   return { success: true, message: "✅ Stiker balasan ping berhasil diset!" }
 }
 
@@ -105,23 +156,26 @@ async function handleUnsetSticker(ctx) {
   // }
 
   unsetStoredSticker()
+  unsetStoredAudio()
+  unsetStoredMeta()
   return {
     success: true,
     message: "✅ Stiker ping dihapus. Bot kembali membalas 'pong' biasa.",
   }
 }
 
-// Logika Bisnis: Ambil Respons Ping (Stiker atau Teks)
+// Logika Bisnis: Ambil Respons Ping (Stiker, Voice Stiker, atau Teks)
 function getPingResponse() {
+  const meta = getStoredMeta()
   const stickerBuffer = getStoredStickerBuffer()
-  const audioBuffer = getStoredAudioBuffer()
   
   if (stickerBuffer) {
-    if (audioBuffer) {
-      // Voice sticker
-      return { buffer: stickerBuffer, type: "audioSticker", sound: audioBuffer }
+    if (meta.isVoiceSticker) {
+      const audioBuffer = getStoredAudioBuffer()
+      if (audioBuffer) {
+        return { buffer: stickerBuffer, audio: audioBuffer, type: "audioSticker" }
+      }
     }
-    // Regular sticker
     return { buffer: stickerBuffer, type: "sticker" }
   }
   return "pong! 🏓"
