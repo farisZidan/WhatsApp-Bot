@@ -33,6 +33,7 @@ async function handlePing(ctx) {
       } else if (response.type === "sticker") {
         await ctx.send({ media: response.buffer, type: "sticker", reply: true })
       } else {
+        // Text response
         await ctx.send(response, {reply: true})
       }
       break

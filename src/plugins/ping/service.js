@@ -86,6 +86,9 @@ function unsetStoredSticker() {
     if (fs.existsSync(stickerFilePath)) {
       fs.unlinkSync(stickerFilePath)
     }
+    if (fs.existsSync(audioFilePath)) {
+      fs.unlinkSync(audioFilePath)
+    }
   } catch (e) {
     console.error("[Ping Service] Gagal menghapus file stiker:", e)
   }
